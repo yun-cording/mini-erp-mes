@@ -1,0 +1,157 @@
+@page "/production/plans"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+
+<h1>BOM / 생산계획</h1>
+<p>이번 단계(Phase 3 MVP)에서 "생산계획"은 별도 수요예측/MRP 없이, 품목별 자재구성(BOM)을 등록하는 것으로 대신한다.
+   작업지시를 낼 때 여기 등록된 최신 버전 BOM을 그대로 전개해서 자재소요를 계산한다.</p>
+
+<h2>등록된 BOM</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>상위품목</th>
+            <th>버전</th>
+            <th>구성품목</th>
+            <th>소요수량</th>
+            <th>순서</th>
+            <th>공정코드</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_bomLines is not null)
+        {
+            @if (_bomLines.Count == 0)
+            {
+                <tr><td colspan="6">등록된 BOM이 없습니다.</td></tr>
+            }
+            @foreach (var line in _bomLines.OrderBy(l => l.ParentItemId).ThenBy(l => l.Version).ThenBy(l => l.SequenceNo))
+            {
+                <tr>
+                    <td>@ItemName(line.ParentItemId)</td>
+                    <td>@line.Version</td>
+                    <td>@ItemName(line.ComponentItemId)</td>
+                    <td>@line.Quantity</td>
+                    <td>@line.SequenceNo</td>
+                    <td>@line.ProcessCode</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>BOM 라인 추가</h2>
+<div class="form-block">
+    <label>상위품목(제품/반제품)
+        <select @bind="_parentItemId">
+            <option value="">선택</option>
+            @foreach (var item in _items)
+            {
+                <option value="@item.Id">@item.Code - @item.Name</option>
+            }
+        </select>
+    </label>
+    <label>구성품목(원자재/부품)
+        <select @bind="_componentItemId">
+            <option value="">선택</option>
+            @foreach (var item in _items)
+            {
+                <option value="@item.Id">@item.Code - @item.Name</option>
+            }
+        </select>
+    </label>
+    <label>소요수량(상위품목 1개당) <input type="number" step="0.01" @bind="_quantity" /></label>
+    <label>순서 <input type="number" step="1" @bind="_sequenceNo" /></label>
+    <label>공정코드(선택) <input @bind="_processCode" /></label>
+    <label>버전 <input type="number" step="1" @bind="_version" /></label>
+
+    <button @onclick="AddBomLineAsync">BOM 라인 추가</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+
+    private List<Item> _items = new();
+    private Dictionary<Guid, Item> _itemsById = new();
+    private List<BomLine>? _bomLines;
+
+    private Guid _parentItemId;
+    private Guid _componentItemId;
+    private decimal _quantity = 1;
+    private int _sequenceNo = 1;
+    private string? _processCode;
+    private int _version = 1;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+
+        _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+        _itemsById = _items.ToDictionary(i => i.Id);
+
+        await LoadBomAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private async Task LoadBomAsync()
+    {
+        _bomLines = await _erp!.BomLines.ToListAsync();
+    }
+
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+
+    private async Task AddBomLineAsync()
+    {
+        _errorMessage = null;
+
+        if (_parentItemId == Guid.Empty || _componentItemId == Guid.Empty)
+        {
+            _errorMessage = "상위품목과 구성품목을 선택하세요.";
+            return;
+        }
+
+        if (_parentItemId == _componentItemId)
+        {
+            _errorMessage = "상위품목과 구성품목은 같을 수 없습니다.";
+            return;
+        }
+
+        if (_quantity <= 0)
+        {
+            _errorMessage = "소요수량은 0보다 커야 합니다.";
+            return;
+        }
+
+        _erp!.BomLines.Add(new BomLine
+        {
+            Id = Guid.NewGuid(),
+            ParentItemId = _parentItemId,
+            ComponentItemId = _componentItemId,
+            Quantity = _quantity,
+            SequenceNo = _sequenceNo,
+            ProcessCode = string.IsNullOrWhiteSpace(_processCode) ? null : _processCode,
+            Version = _version,
+        });
+        await _erp.SaveChangesAsync();
+
+        _componentItemId = Guid.Empty;
+        _quantity = 1;
+        _sequenceNo++;
+
+        await LoadBomAsync();
+    }
+}

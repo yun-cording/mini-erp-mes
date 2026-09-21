@@ -103,6 +103,7 @@
     <thead>
         <tr>
             <th>보고서번호</th>
+            <th>구분</th>
             <th>품목</th>
             <th>수량</th>
             <th>등록일</th>
@@ -117,6 +118,7 @@
             {
                 <tr>
                     <td>@n.Code</td>
+                    <td>@(n.SourceType == InspectionSourceType.Inbound ? "수입" : "공정")</td>
                     <td>@ItemName(n.ItemId)</td>
                     <td>@n.Quantity</td>
                     <td>@n.ReportedDate</td>
@@ -265,11 +267,11 @@
         await LoadAsync();
     }
 
-    private static string ResultLabel(InboundInspectionResult result) => result switch
+    private static string ResultLabel(InspectionResult result) => result switch
     {
-        InboundInspectionResult.Passed => "합격",
-        InboundInspectionResult.Failed => "불합격",
-        InboundInspectionResult.PartiallyPassed => "부분합격",
+        InspectionResult.Passed => "합격",
+        InspectionResult.Failed => "불합격",
+        InspectionResult.PartiallyPassed => "부분합격",
         _ => result.ToString(),
     };
 

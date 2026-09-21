@@ -16,13 +16,6 @@ public class InboundInspection
     public decimal InspectedQuantity { get; set; }
     public decimal PassedQuantity { get; set; }
     public decimal FailedQuantity { get; set; }
-    public InboundInspectionResult Result { get; set; }
+    public InspectionResult Result { get; set; }
     public string? Note { get; set; }
-}
-
-public enum InboundInspectionResult
-{
-    Passed,
-    Failed,
-    PartiallyPassed
 }

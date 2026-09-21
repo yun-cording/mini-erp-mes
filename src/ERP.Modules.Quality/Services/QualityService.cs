@@ -16,6 +16,7 @@ public class QualityService
         var countToday = prefix switch
         {
             "QI" => await db.InboundInspections.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
+            "QP" => await db.ProcessInspections.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
             "NCR" => await db.NonconformanceReports.CountAsync(n => n.Code.StartsWith(likePrefix), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(prefix)),
         };
@@ -35,18 +36,6 @@ public class QualityService
         string? note,
         CancellationToken ct = default)
     {
-        var inspectedQuantity = passedQuantity + failedQuantity;
-        if (inspectedQuantity <= 0)
-        {
-            throw new InvalidOperationException("검사수량은 0보다 커야 합니다.");
-        }
-
-        var result = failedQuantity == 0
-            ? InboundInspectionResult.Passed
-            : passedQuantity == 0
-                ? InboundInspectionResult.Failed
-                : InboundInspectionResult.PartiallyPassed;
-
         var inspection = new InboundInspection
         {
             Id = Guid.NewGuid(),
@@ -57,10 +46,10 @@ public class QualityService
             InspectionStandardId = inspectionStandardId,
             InspectionDate = DateOnly.FromDateTime(DateTime.Today),
             InspectorName = inspectorName,
-            InspectedQuantity = inspectedQuantity,
+            InspectedQuantity = ValidateQuantities(passedQuantity, failedQuantity),
             PassedQuantity = passedQuantity,
             FailedQuantity = failedQuantity,
-            Result = result,
+            Result = DetermineResult(passedQuantity, failedQuantity),
             Note = note,
         };
 
@@ -68,17 +57,47 @@ public class QualityService
 
         if (failedQuantity > 0)
         {
-            db.NonconformanceReports.Add(new NonconformanceReport
-            {
-                Id = Guid.NewGuid(),
-                Code = await GenerateCodeAsync(db, "NCR", ct),
-                InboundInspectionId = inspection.Id,
-                ItemId = itemId,
-                Quantity = failedQuantity,
-                Description = $"수입검사 불합격 (검사번호 {inspection.Code})",
-                ReportedDate = inspection.InspectionDate,
-                Status = NonconformanceStatus.Open,
-            });
+            await AddNonconformanceAsync(db, InspectionSourceType.Inbound, inspection.Id, inspection.Code, "수입검사", itemId, failedQuantity, inspection.InspectionDate, ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return inspection;
+    }
+
+    public async Task<ProcessInspection> RegisterProcessInspectionAsync(
+        QualityDbContext db,
+        Guid workOrderId,
+        Guid productionResultId,
+        Guid itemId,
+        Guid? inspectionStandardId,
+        string inspectorName,
+        decimal passedQuantity,
+        decimal failedQuantity,
+        string? note,
+        CancellationToken ct = default)
+    {
+        var inspection = new ProcessInspection
+        {
+            Id = Guid.NewGuid(),
+            Code = await GenerateCodeAsync(db, "QP", ct),
+            WorkOrderId = workOrderId,
+            ProductionResultId = productionResultId,
+            ItemId = itemId,
+            InspectionStandardId = inspectionStandardId,
+            InspectionDate = DateOnly.FromDateTime(DateTime.Today),
+            InspectorName = inspectorName,
+            InspectedQuantity = ValidateQuantities(passedQuantity, failedQuantity),
+            PassedQuantity = passedQuantity,
+            FailedQuantity = failedQuantity,
+            Result = DetermineResult(passedQuantity, failedQuantity),
+            Note = note,
+        };
+
+        db.ProcessInspections.Add(inspection);
+
+        if (failedQuantity > 0)
+        {
+            await AddNonconformanceAsync(db, InspectionSourceType.Process, inspection.Id, inspection.Code, "공정검사", itemId, failedQuantity, inspection.InspectionDate, ct);
         }
 
         await db.SaveChangesAsync(ct);
@@ -96,5 +115,47 @@ public class QualityService
         report.Status = NonconformanceStatus.Closed;
         report.ResolutionNote = resolutionNote;
         await db.SaveChangesAsync(ct);
+    }
+
+    private static decimal ValidateQuantities(decimal passedQuantity, decimal failedQuantity)
+    {
+        var inspectedQuantity = passedQuantity + failedQuantity;
+        if (inspectedQuantity <= 0)
+        {
+            throw new InvalidOperationException("검사수량은 0보다 커야 합니다.");
+        }
+
+        return inspectedQuantity;
+    }
+
+    private static InspectionResult DetermineResult(decimal passedQuantity, decimal failedQuantity) => failedQuantity == 0
+        ? InspectionResult.Passed
+        : passedQuantity == 0
+            ? InspectionResult.Failed
+            : InspectionResult.PartiallyPassed;
+
+    private async Task AddNonconformanceAsync(
+        QualityDbContext db,
+        InspectionSourceType sourceType,
+        Guid sourceInspectionId,
+        string inspectionCode,
+        string inspectionLabel,
+        Guid itemId,
+        decimal failedQuantity,
+        DateOnly reportedDate,
+        CancellationToken ct)
+    {
+        db.NonconformanceReports.Add(new NonconformanceReport
+        {
+            Id = Guid.NewGuid(),
+            Code = await GenerateCodeAsync(db, "NCR", ct),
+            SourceType = sourceType,
+            SourceInspectionId = sourceInspectionId,
+            ItemId = itemId,
+            Quantity = failedQuantity,
+            Description = $"{inspectionLabel} 불합격 (검사번호 {inspectionCode})",
+            ReportedDate = reportedDate,
+            Status = NonconformanceStatus.Open,
+        });
     }
 }

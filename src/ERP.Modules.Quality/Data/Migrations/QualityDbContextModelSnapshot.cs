@@ -90,9 +90,6 @@ namespace ERP.Modules.Quality.Data.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
-                    b.Property<Guid>("InboundInspectionId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid");
 
@@ -105,6 +102,12 @@ namespace ERP.Modules.Quality.Data.Migrations
                     b.Property<string>("ResolutionNote")
                         .HasColumnType("text");
 
+                    b.Property<Guid>("SourceInspectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SourceType")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -114,6 +117,60 @@ namespace ERP.Modules.Quality.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("NonconformanceReports");
+                });
+
+            modelBuilder.Entity("ERP.Modules.Quality.Entities.ProcessInspection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("FailedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("InspectedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<DateOnly>("InspectionDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("InspectionStandardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InspectorName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("PassedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid>("ProductionResultId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WorkOrderId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ProductionResultId");
+
+                    b.ToTable("ProcessInspections");
                 });
 #pragma warning restore 612, 618
         }

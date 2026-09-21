@@ -4,6 +4,8 @@ using ERP.Modules.Purchase.Data;
 using ERP.Modules.Purchase.Services;
 using ERP.Modules.Quality.Data;
 using ERP.Modules.Quality.Services;
+using ERP.Modules.Production.Data;
+using ERP.Modules.Production.Services;
 using ERP.Web.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -29,6 +31,10 @@ builder.Services.AddScoped<PurchaseService>();
 builder.Services.AddDbContextFactory<QualityDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddScoped<QualityService>();
+
+builder.Services.AddDbContextFactory<ProductionDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddScoped<ProductionService>();
 
 // 인증: ASP.NET Core Identity (무료) - 사용자별 화면 권한 관리의 기반
 builder.Services
@@ -78,6 +84,10 @@ using (var scope = app.Services.CreateScope())
     var qualityDbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<QualityDbContext>>();
     await using var qualityDb = await qualityDbFactory.CreateDbContextAsync();
     await qualityDb.Database.MigrateAsync();
+
+    var productionDbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ProductionDbContext>>();
+    await using var productionDb = await productionDbFactory.CreateDbContextAsync();
+    await productionDb.Database.MigrateAsync();
 }
 
 app.Run();

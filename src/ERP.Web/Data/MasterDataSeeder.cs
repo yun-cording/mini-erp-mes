@@ -29,6 +29,12 @@ public static class MasterDataSeeder
             await db.SaveChangesAsync();
         }
 
+        if (!await db.Items.AnyAsync(i => i.Code == "ITEM-100"))
+        {
+            db.Items.Add(new Item { Id = Guid.NewGuid(), Code = "ITEM-100", Name = "제어함 브라켓 완제품", Unit = "EA", Kind = ItemKind.FinishedGood, IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
         if (!await db.Warehouses.AnyAsync())
         {
             await db.Warehouses.AddRangeAsync(
@@ -70,6 +76,21 @@ public static class MasterDataSeeder
                     LowerLimit = 10m,
                     SamplingMethod = "전수검사",
                 });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.InspectionStandards.AnyAsync(s => s.Type == InspectionType.InProcess))
+        {
+            var itemBracket = await db.Items.FirstAsync(i => i.Code == "ITEM-100");
+
+            db.InspectionStandards.Add(new InspectionStandard
+            {
+                Id = Guid.NewGuid(),
+                ItemId = itemBracket.Id,
+                Type = InspectionType.InProcess,
+                InspectionItem = "외관/조립상태",
+                SamplingMethod = "전수검사",
+            });
             await db.SaveChangesAsync();
         }
     }
