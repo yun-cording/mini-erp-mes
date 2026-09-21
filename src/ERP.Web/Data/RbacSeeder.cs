@@ -29,6 +29,11 @@ public static class RbacSeeder
         var sysAdmin = await EnsureRoleAsync(db, "SYSADMIN", "시스템관리자");
         await db.SaveChangesAsync();
 
+        var mstMenu = await EnsureMenuAsync(db, "MST", "기준정보관리", null, null, 0);
+        var mstItem = await EnsureMenuAsync(db, "MST_ITEM", "품목관리", mstMenu.Id, "/master/items", 1);
+        var mstItemStatus = await EnsureMenuAsync(db, "MST_ITEM_STATUS", "품목현황", mstMenu.Id, "/master/item-status", 2);
+        var mstInvStatus = await EnsureMenuAsync(db, "MST_INV_STATUS", "재고현황", mstMenu.Id, "/master/inventory-status", 3);
+
         var purMenu = await EnsureMenuAsync(db, "PUR", "구매관리", null, null, 1);
         var purStatus = await EnsureMenuAsync(db, "PUR_STATUS", "구매현황", purMenu.Id, "/purchase/status", 1);
         var purReq = await EnsureMenuAsync(db, "PUR_REQ", "구매요청", purMenu.Id, "/purchase/requests", 2);
@@ -62,6 +67,7 @@ public static class RbacSeeder
 
         var allMenus = new[]
         {
+            mstMenu, mstItem, mstItemStatus, mstInvStatus,
             purMenu, purStatus, purReq, purPo, purGrn,
             quaMenu, quaStatus, quaInbound, quaProcess, quaOutgoing,
             prdMenu, prdStatus, prdBomStatus, prdPlan, prdWo, prdOee,
@@ -69,10 +75,10 @@ public static class RbacSeeder
             sysMenu, sysUser, sysRole,
         };
 
-        await EnsurePermissionsAsync(db, purchase, purMenu, purStatus, purReq, purPo, purGrn);
-        await EnsurePermissionsAsync(db, quality, quaMenu, quaStatus, quaInbound, quaProcess, quaOutgoing);
-        await EnsurePermissionsAsync(db, production, prdMenu, prdStatus, prdBomStatus, prdPlan, prdWo, prdOee);
-        await EnsurePermissionsAsync(db, sales, salMenu, salStatus, salQuote, salOrder, salShip, salInvoice);
+        await EnsurePermissionsAsync(db, purchase, mstMenu, mstItem, mstItemStatus, mstInvStatus, purMenu, purStatus, purReq, purPo, purGrn);
+        await EnsurePermissionsAsync(db, quality, mstMenu, mstItem, mstItemStatus, mstInvStatus, quaMenu, quaStatus, quaInbound, quaProcess, quaOutgoing);
+        await EnsurePermissionsAsync(db, production, mstMenu, mstItem, mstItemStatus, mstInvStatus, prdMenu, prdStatus, prdBomStatus, prdPlan, prdWo, prdOee);
+        await EnsurePermissionsAsync(db, sales, mstMenu, mstItem, mstItemStatus, mstInvStatus, salMenu, salStatus, salQuote, salOrder, salShip, salInvoice);
         await EnsurePermissionsAsync(db, sysAdmin, allMenus);
         await db.SaveChangesAsync();
 

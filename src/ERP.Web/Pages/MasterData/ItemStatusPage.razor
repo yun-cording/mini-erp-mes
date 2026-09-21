@@ -1,0 +1,133 @@
+@page "/master/item-status"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject NavigationManager Nav
+
+<h1>품목현황</h1>
+<p class="hint">행을 더블클릭하면 품목관리 화면에서 바로 수정할 수 있습니다.</p>
+
+<div class="form-block">
+    <label>검색(코드/품목명) <input @bind="_searchText" @bind:event="oninput" /></label>
+    <label>구분
+        <select @bind="_kindFilter">
+            <option value="">전체</option>
+            <option value="@ItemKind.RawMaterial">원자재</option>
+            <option value="@ItemKind.SemiFinished">반제품</option>
+            <option value="@ItemKind.FinishedGood">완제품</option>
+        </select>
+    </label>
+    <label>사용여부
+        <select @bind="_activeFilter">
+            <option value="all">전체</option>
+            <option value="active">사용</option>
+            <option value="inactive">사용안함</option>
+        </select>
+    </label>
+</div>
+
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>품목코드</th>
+            <th>품목명</th>
+            <th>규격</th>
+            <th>단위</th>
+            <th>구분</th>
+            <th>사용여부</th>
+            <th>BOM 상위품목</th>
+            <th>BOM 구성품목</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_items is null)
+        {
+            <tr><td colspan="8">불러오는 중...</td></tr>
+        }
+        else
+        {
+            var filtered = Filtered().ToList();
+            if (filtered.Count == 0)
+            {
+                <tr><td colspan="8">조건에 맞는 품목이 없습니다.</td></tr>
+            }
+            @foreach (var item in filtered)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo($"/master/items?itemId={item.Id}"))">
+                    <td>@item.Code</td>
+                    <td>@item.Name</td>
+                    <td>@item.Specification</td>
+                    <td>@item.Unit</td>
+                    <td>@KindLabel(item.Kind)</td>
+                    <td>@(item.IsActive ? "사용" : "사용안함")</td>
+                    <td>@(_parentItemIds.Contains(item.Id) ? "예" : "-")</td>
+                    <td>@(_componentItemIds.Contains(item.Id) ? "예" : "-")</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private List<Item>? _items;
+    private HashSet<Guid> _parentItemIds = new();
+    private HashSet<Guid> _componentItemIds = new();
+
+    private string _searchText = string.Empty;
+    private string _kindFilter = string.Empty;
+    private string _activeFilter = "all";
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+
+        _items = await _erp.Items.OrderBy(i => i.Code).ToListAsync();
+
+        var bomLines = await _erp.BomLines.ToListAsync();
+        _parentItemIds = bomLines.Select(b => b.ParentItemId).ToHashSet();
+        _componentItemIds = bomLines.Select(b => b.ComponentItemId).ToHashSet();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private IEnumerable<Item> Filtered()
+    {
+        var query = _items!.AsEnumerable();
+
+        if (!string.IsNullOrWhiteSpace(_searchText))
+        {
+            query = query.Where(i =>
+                i.Code.Contains(_searchText, StringComparison.OrdinalIgnoreCase)
+                || i.Name.Contains(_searchText, StringComparison.OrdinalIgnoreCase));
+        }
+
+        if (!string.IsNullOrEmpty(_kindFilter) && Enum.TryParse<ItemKind>(_kindFilter, out var kind))
+        {
+            query = query.Where(i => i.Kind == kind);
+        }
+
+        query = _activeFilter switch
+        {
+            "active" => query.Where(i => i.IsActive),
+            "inactive" => query.Where(i => !i.IsActive),
+            _ => query,
+        };
+
+        return query;
+    }
+
+    private static string KindLabel(ItemKind kind) => kind switch
+    {
+        ItemKind.RawMaterial => "원자재",
+        ItemKind.SemiFinished => "반제품",
+        ItemKind.FinishedGood => "완제품",
+        _ => kind.ToString(),
+    };
+}

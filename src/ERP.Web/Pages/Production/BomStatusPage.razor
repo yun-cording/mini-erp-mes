@@ -8,7 +8,7 @@
 @inject NavigationManager Nav
 
 <h1>BOM현황</h1>
-<p class="hint">상위품목별 최신 버전 BOM 구성을 트리로 보여준다. 노드를 더블클릭하면 BOM 등록화면으로 이동합니다.</p>
+<p class="hint">상위품목별 최신 버전 BOM 구성을 계층 트리로 보여준다. ▸/▾ 로 펼치고 접을 수 있고, 노드를 더블클릭하면 BOM 등록화면으로 이동합니다.</p>
 
 @if (_roots is null)
 {
@@ -20,6 +20,12 @@ else if (_roots.Count == 0)
 }
 else
 {
+    <p class="hint">등록된 상위품목 @_roots.Count 건</p>
+    <div class="bom-toolbar">
+        <button @onclick="ExpandAll">전체 펼치기</button>
+        <button @onclick="CollapseAll">전체 접기</button>
+    </div>
+
     <div class="bom-tree">
         <ul>
             @foreach (var root in _roots)
@@ -35,6 +41,7 @@ else
     private Dictionary<Guid, Item> _itemsById = new();
     private ILookup<Guid, BomLine>? _latestLinesByParent;
     private List<BomNode>? _roots;
+    private HashSet<Guid> _collapsedKeys = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -55,7 +62,7 @@ else
 
         _roots = latestVersionByParent.Keys
             .OrderBy(id => ItemName(id))
-            .Select(id => BuildNode(id, 1m, new HashSet<Guid>()))
+            .Select(id => BuildNode(id, 1m, 0, new HashSet<Guid>()))
             .ToList();
     }
 
@@ -64,9 +71,9 @@ else
         if (_erp is not null) await _erp.DisposeAsync();
     }
 
-    private BomNode BuildNode(Guid itemId, decimal quantity, HashSet<Guid> ancestry)
+    private BomNode BuildNode(Guid itemId, decimal quantity, int depth, HashSet<Guid> ancestry)
     {
-        var node = new BomNode { ItemId = itemId, Quantity = quantity };
+        var node = new BomNode { NodeKey = Guid.NewGuid(), ItemId = itemId, Quantity = quantity, Depth = depth };
 
         if (!ancestry.Add(itemId))
         {
@@ -78,7 +85,7 @@ else
         {
             foreach (var line in _latestLinesByParent[itemId].OrderBy(l => l.SequenceNo))
             {
-                node.Children.Add(BuildNode(line.ComponentItemId, line.Quantity, new HashSet<Guid>(ancestry)));
+                node.Children.Add(BuildNode(line.ComponentItemId, line.Quantity, depth + 1, new HashSet<Guid>(ancestry)));
             }
         }
 
@@ -86,22 +93,102 @@ else
     }
 
     private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+    private string ItemUnit(Guid id) => _itemsById.TryGetValue(id, out var item) ? item.Unit : string.Empty;
+
+    private static (string Label, string CssClass) KindBadge(ItemKind kind) => kind switch
+    {
+        ItemKind.RawMaterial => ("원자재", "bom-kind-raw"),
+        ItemKind.SemiFinished => ("반제품", "bom-kind-semi"),
+        ItemKind.FinishedGood => ("완제품", "bom-kind-finished"),
+        _ => (kind.ToString(), "bom-kind-raw"),
+    };
+
+    private void ToggleNode(Guid nodeKey)
+    {
+        if (!_collapsedKeys.Add(nodeKey))
+        {
+            _collapsedKeys.Remove(nodeKey);
+        }
+    }
+
+    private void ExpandAll() => _collapsedKeys.Clear();
+
+    private void CollapseAll()
+    {
+        _collapsedKeys.Clear();
+        if (_roots is null)
+        {
+            return;
+        }
+
+        void CollectWithChildren(BomNode node)
+        {
+            if (node.Children.Count > 0)
+            {
+                _collapsedKeys.Add(node.NodeKey);
+                foreach (var child in node.Children)
+                {
+                    CollectWithChildren(child);
+                }
+            }
+        }
+
+        foreach (var root in _roots)
+        {
+            CollectWithChildren(root);
+        }
+    }
 
     private RenderFragment RenderNode(BomNode node) => builder =>
     {
-        builder.OpenElement(0, "span");
-        builder.AddAttribute(1, "class", "bom-node");
+        var hasChildren = node.Children.Count > 0;
+        var collapsed = hasChildren && _collapsedKeys.Contains(node.NodeKey);
+        var item = _itemsById.TryGetValue(node.ItemId, out var it) ? it : null;
+        var (kindLabel, kindCss) = item is not null ? KindBadge(item.Kind) : ("?", "bom-kind-raw");
+
+        builder.OpenElement(0, "div");
+        builder.AddAttribute(1, "class", "bom-row");
         builder.AddAttribute(2, "ondblclick", EventCallback.Factory.Create(this, () => Nav.NavigateTo("/production/plans")));
-        builder.AddContent(3, node.Quantity == 1m ? ItemName(node.ItemId) : $"{ItemName(node.ItemId)} (x{node.Quantity})");
+
+        builder.OpenElement(3, "span");
+        builder.AddAttribute(4, "class", "bom-toggle");
+        if (hasChildren)
+        {
+            builder.AddAttribute(5, "onclick", EventCallback.Factory.Create<Microsoft.AspNetCore.Components.Web.MouseEventArgs>(this, () => ToggleNode(node.NodeKey)));
+            builder.AddEventStopPropagationAttribute(6, "onclick", true);
+            builder.AddEventStopPropagationAttribute(6, "ondblclick", true);
+        }
+        builder.AddContent(7, hasChildren ? (collapsed ? "▸" : "▾") : "·");
         builder.CloseElement();
 
-        if (node.Children.Count > 0)
+        builder.OpenElement(8, "span");
+        builder.AddAttribute(9, "class", $"bom-kind-badge {kindCss}");
+        builder.AddContent(10, kindLabel);
+        builder.CloseElement();
+
+        builder.OpenElement(11, "span");
+        builder.AddAttribute(12, "class", "bom-item-name");
+        builder.AddContent(13, ItemName(node.ItemId));
+        builder.CloseElement();
+
+        if (node.Quantity != 1m || node.Depth > 0)
         {
-            builder.OpenElement(4, "ul");
+            builder.OpenElement(14, "span");
+            builder.AddAttribute(15, "class", "bom-qty");
+            builder.AddContent(16, node.Depth == 0 ? string.Empty : $"필요수량 {node.Quantity} {ItemUnit(node.ItemId)} (상위품목 1개당)");
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+
+        if (hasChildren && !collapsed)
+        {
+            builder.OpenElement(17, "ul");
+            builder.AddAttribute(18, "class", "bom-children");
             foreach (var child in node.Children)
             {
-                builder.OpenElement(5, "li");
-                builder.AddContent(6, RenderNode(child));
+                builder.OpenElement(19, "li");
+                builder.AddContent(20, RenderNode(child));
                 builder.CloseElement();
             }
             builder.CloseElement();
@@ -110,8 +197,10 @@ else
 
     private class BomNode
     {
+        public Guid NodeKey { get; set; }
         public Guid ItemId { get; set; }
         public decimal Quantity { get; set; }
+        public int Depth { get; set; }
         public List<BomNode> Children { get; set; } = new();
     }
 }

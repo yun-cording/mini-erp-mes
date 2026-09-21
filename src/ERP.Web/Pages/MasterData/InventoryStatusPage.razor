@@ -1,0 +1,135 @@
+@page "/master/inventory-status"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Production.Data
+@using ERP.Modules.Production.Entities
+@using ERP.Modules.Sales.Data
+@using ERP.Modules.Sales.Entities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject IDbContextFactory<ProductionDbContext> ProductionFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
+
+<h1>재고현황</h1>
+<p class="hint">
+    별도의 재고 마감/실사 없이 확정된 거래로부터 계산한 값이다.
+    현재고 = 구매입고 + 생산입고(양품) - 판매출고 - 생산자재투입.
+</p>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>품목코드</th>
+            <th>품목명</th>
+            <th>단위</th>
+            <th>구매입고누계</th>
+            <th>생산입고누계(양품)</th>
+            <th>판매출고누계</th>
+            <th>생산자재투입누계</th>
+            <th>현재고</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_rows is null)
+        {
+            <tr><td colspan="8">불러오는 중...</td></tr>
+        }
+        else if (_rows.Count == 0)
+        {
+            <tr><td colspan="8">품목이 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var row in _rows)
+            {
+                <tr class="@(row.OnHand < 0 ? "kpi-warn-row" : "")">
+                    <td>@row.Item.Code</td>
+                    <td>@row.Item.Name</td>
+                    <td>@row.Item.Unit</td>
+                    <td>@row.ReceivedQuantity</td>
+                    <td>@row.ProducedQuantity</td>
+                    <td>@row.ShippedQuantity</td>
+                    <td>@row.IssuedQuantity</td>
+                    <td class="@(row.OnHand < 0 ? "kpi-warn-text" : "")"><strong>@row.OnHand</strong></td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private List<InventoryRow>? _rows;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        await using var purchaseDb = await PurchaseFactory.CreateDbContextAsync();
+        await using var productionDb = await ProductionFactory.CreateDbContextAsync();
+        await using var salesDb = await SalesFactory.CreateDbContextAsync();
+
+        var items = await _erp.Items.OrderBy(i => i.Code).ToListAsync();
+
+        var receivedByItem = (await purchaseDb.GoodsReceipts
+                .Where(g => g.Status == GoodsReceiptStatus.Confirmed)
+                .SelectMany(g => g.Lines)
+                .ToListAsync())
+            .GroupBy(l => l.ItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+
+        var shippedByItem = (await salesDb.Shipments
+                .Where(s => s.Status == ShipmentStatus.Confirmed)
+                .SelectMany(s => s.Lines)
+                .ToListAsync())
+            .GroupBy(l => l.ItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+
+        var issuedByItem = (await productionDb.WorkOrderMaterialLines.ToListAsync())
+            .GroupBy(l => l.ComponentItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(l => l.IssuedQuantity));
+
+        var producedByItem = (await productionDb.ProductionResults
+                .Where(r => r.Status == ProductionResultStatus.Confirmed)
+                .ToListAsync())
+            .GroupBy(r => r.ItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.GoodQuantity));
+
+        _rows = items.Select(item =>
+        {
+            var received = receivedByItem.GetValueOrDefault(item.Id);
+            var shipped = shippedByItem.GetValueOrDefault(item.Id);
+            var issued = issuedByItem.GetValueOrDefault(item.Id);
+            var produced = producedByItem.GetValueOrDefault(item.Id);
+
+            return new InventoryRow
+            {
+                Item = item,
+                ReceivedQuantity = received,
+                ShippedQuantity = shipped,
+                IssuedQuantity = issued,
+                ProducedQuantity = produced,
+                OnHand = received + produced - shipped - issued,
+            };
+        }).ToList();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private class InventoryRow
+    {
+        public Item Item { get; set; } = default!;
+        public decimal ReceivedQuantity { get; set; }
+        public decimal ProducedQuantity { get; set; }
+        public decimal ShippedQuantity { get; set; }
+        public decimal IssuedQuantity { get; set; }
+        public decimal OnHand { get; set; }
+    }
+}

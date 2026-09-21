@@ -1,0 +1,339 @@
+@page "/master/items"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Quality.Data
+@using ERP.Modules.Production.Data
+@using ERP.Modules.Sales.Data
+@using Microsoft.AspNetCore.WebUtilities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject IDbContextFactory<QualityDbContext> QualityFactory
+@inject IDbContextFactory<ProductionDbContext> ProductionFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
+@inject NavigationManager Nav
+
+<h1>품목관리</h1>
+<p class="hint">품목을 등록·수정할 수 있다. 삭제는 다른 데이터에서 이미 사용 중인 품목이면 실제 삭제 대신 "사용안함"으로 비활성화한다.</p>
+
+@if (_statusMessage is not null)
+{
+    <p class="hint">@_statusMessage</p>
+}
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>품목코드</th>
+            <th>품목명</th>
+            <th>규격</th>
+            <th>단위</th>
+            <th>구분</th>
+            <th>사용여부</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_items is null)
+        {
+            <tr><td colspan="7">불러오는 중...</td></tr>
+        }
+        else if (_items.Count == 0)
+        {
+            <tr><td colspan="7">등록된 품목이 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var item in _items)
+            {
+                @if (_editingItemId == item.Id)
+                {
+                    <tr>
+                        <td><input @bind="_editCode" /></td>
+                        <td><input @bind="_editName" /></td>
+                        <td><input @bind="_editSpecification" /></td>
+                        <td><input @bind="_editUnit" /></td>
+                        <td>
+                            <select @bind="_editKind">
+                                <option value="@ItemKind.RawMaterial">원자재</option>
+                                <option value="@ItemKind.SemiFinished">반제품</option>
+                                <option value="@ItemKind.FinishedGood">완제품</option>
+                            </select>
+                        </td>
+                        <td>
+                            <input type="checkbox" @bind="_editIsActive" /> 사용
+                        </td>
+                        <td>
+                            <button @onclick="SaveEditAsync">저장</button>
+                            <button @onclick="CancelEdit">취소</button>
+                        </td>
+                    </tr>
+                    @if (_editErrorMessage is not null)
+                    {
+                        <tr><td colspan="7"><span class="error">@_editErrorMessage</span></td></tr>
+                    }
+                }
+                else
+                {
+                    <tr>
+                        <td>@item.Code</td>
+                        <td>@item.Name</td>
+                        <td>@item.Specification</td>
+                        <td>@item.Unit</td>
+                        <td>@KindLabel(item.Kind)</td>
+                        <td>@(item.IsActive ? "사용" : "사용안함")</td>
+                        <td>
+                            <button @onclick="() => StartEdit(item)">수정</button>
+                            <button @onclick="() => DeleteAsync(item)">삭제</button>
+                        </td>
+                    </tr>
+                }
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 품목 등록</h2>
+<div class="form-block">
+    <label>품목코드 <input @bind="_newCode" /></label>
+    <label>품목명 <input @bind="_newName" /></label>
+    <label>규격(선택) <input @bind="_newSpecification" /></label>
+    <label>단위 <input @bind="_newUnit" placeholder="EA" /></label>
+    <label>구분
+        <select @bind="_newKind">
+            <option value="@ItemKind.RawMaterial">원자재</option>
+            <option value="@ItemKind.SemiFinished">반제품</option>
+            <option value="@ItemKind.FinishedGood">완제품</option>
+        </select>
+    </label>
+
+    <button @onclick="CreateItemAsync">품목 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+
+    private List<Item>? _items;
+    private string? _statusMessage;
+
+    private string _newCode = string.Empty;
+    private string _newName = string.Empty;
+    private string? _newSpecification;
+    private string _newUnit = "EA";
+    private ItemKind _newKind = ItemKind.RawMaterial;
+    private string? _errorMessage;
+
+    private Guid? _editingItemId;
+    private string _editCode = string.Empty;
+    private string _editName = string.Empty;
+    private string? _editSpecification;
+    private string _editUnit = string.Empty;
+    private ItemKind _editKind;
+    private bool _editIsActive;
+    private string? _editErrorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        await LoadAsync();
+
+        var uri = Nav.ToAbsoluteUri(Nav.Uri);
+        if (QueryHelpers.ParseQuery(uri.Query).TryGetValue("itemId", out var itemIdText)
+            && Guid.TryParse(itemIdText, out var itemId))
+        {
+            var target = _items?.FirstOrDefault(i => i.Id == itemId);
+            if (target is not null)
+            {
+                StartEdit(target);
+            }
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await _erp!.Items.OrderBy(i => i.Code).ToListAsync();
+    }
+
+    private static string KindLabel(ItemKind kind) => kind switch
+    {
+        ItemKind.RawMaterial => "원자재",
+        ItemKind.SemiFinished => "반제품",
+        ItemKind.FinishedGood => "완제품",
+        _ => kind.ToString(),
+    };
+
+    private async Task CreateItemAsync()
+    {
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_newCode) || string.IsNullOrWhiteSpace(_newName) || string.IsNullOrWhiteSpace(_newUnit))
+        {
+            _errorMessage = "품목코드/품목명/단위는 필수입니다.";
+            return;
+        }
+
+        if (await _erp!.Items.AnyAsync(i => i.Code == _newCode))
+        {
+            _errorMessage = "이미 존재하는 품목코드입니다.";
+            return;
+        }
+
+        _erp.Items.Add(new Item
+        {
+            Id = Guid.NewGuid(),
+            Code = _newCode.Trim(),
+            Name = _newName.Trim(),
+            Specification = string.IsNullOrWhiteSpace(_newSpecification) ? null : _newSpecification.Trim(),
+            Unit = _newUnit.Trim(),
+            Kind = _newKind,
+            IsActive = true,
+        });
+        await _erp.SaveChangesAsync();
+
+        _newCode = string.Empty;
+        _newName = string.Empty;
+        _newSpecification = null;
+        _newUnit = "EA";
+        _newKind = ItemKind.RawMaterial;
+
+        await LoadAsync();
+    }
+
+    private void StartEdit(Item item)
+    {
+        _editingItemId = item.Id;
+        _editCode = item.Code;
+        _editName = item.Name;
+        _editSpecification = item.Specification;
+        _editUnit = item.Unit;
+        _editKind = item.Kind;
+        _editIsActive = item.IsActive;
+        _editErrorMessage = null;
+    }
+
+    private void CancelEdit()
+    {
+        _editingItemId = null;
+        _editErrorMessage = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        _editErrorMessage = null;
+
+        if (_editingItemId is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editCode) || string.IsNullOrWhiteSpace(_editName) || string.IsNullOrWhiteSpace(_editUnit))
+        {
+            _editErrorMessage = "품목코드/품목명/단위는 필수입니다.";
+            return;
+        }
+
+        var item = await _erp!.Items.FirstAsync(i => i.Id == _editingItemId.Value);
+
+        if (!string.Equals(item.Code, _editCode.Trim(), StringComparison.Ordinal)
+            && await _erp.Items.AnyAsync(i => i.Code == _editCode.Trim() && i.Id != item.Id))
+        {
+            _editErrorMessage = "이미 존재하는 품목코드입니다.";
+            return;
+        }
+
+        item.Code = _editCode.Trim();
+        item.Name = _editName.Trim();
+        item.Specification = string.IsNullOrWhiteSpace(_editSpecification) ? null : _editSpecification.Trim();
+        item.Unit = _editUnit.Trim();
+        item.Kind = _editKind;
+        item.IsActive = _editIsActive;
+
+        await _erp.SaveChangesAsync();
+
+        _editingItemId = null;
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync(Item item)
+    {
+        _statusMessage = null;
+
+        var isReferenced = await IsItemReferencedAsync(item.Id);
+
+        if (isReferenced)
+        {
+            item.IsActive = false;
+            await _erp!.SaveChangesAsync();
+            _statusMessage = $"'{item.Code}'은(는) 다른 데이터에서 사용 중이라 삭제 대신 사용안함으로 비활성화했습니다.";
+        }
+        else
+        {
+            _erp!.Items.Remove(item);
+            await _erp.SaveChangesAsync();
+            _statusMessage = $"'{item.Code}' 품목을 삭제했습니다.";
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task<bool> IsItemReferencedAsync(Guid itemId)
+    {
+        if (await _erp!.BomLines.AnyAsync(b => b.ParentItemId == itemId || b.ComponentItemId == itemId))
+        {
+            return true;
+        }
+
+        if (await _erp.InspectionStandards.AnyAsync(s => s.ItemId == itemId))
+        {
+            return true;
+        }
+
+        await using var purchaseDb = await PurchaseFactory.CreateDbContextAsync();
+        if (await purchaseDb.PurchaseRequestLines.AnyAsync(l => l.ItemId == itemId)
+            || await purchaseDb.PurchaseOrderLines.AnyAsync(l => l.ItemId == itemId)
+            || await purchaseDb.GoodsReceiptLines.AnyAsync(l => l.ItemId == itemId))
+        {
+            return true;
+        }
+
+        await using var qualityDb = await QualityFactory.CreateDbContextAsync();
+        if (await qualityDb.InboundInspections.AnyAsync(i => i.ItemId == itemId)
+            || await qualityDb.ProcessInspections.AnyAsync(i => i.ItemId == itemId)
+            || await qualityDb.OutgoingInspections.AnyAsync(i => i.ItemId == itemId)
+            || await qualityDb.NonconformanceReports.AnyAsync(n => n.ItemId == itemId))
+        {
+            return true;
+        }
+
+        await using var productionDb = await ProductionFactory.CreateDbContextAsync();
+        if (await productionDb.WorkOrders.AnyAsync(w => w.ItemId == itemId)
+            || await productionDb.WorkOrderMaterialLines.AnyAsync(l => l.ComponentItemId == itemId)
+            || await productionDb.ProductionResults.AnyAsync(r => r.ItemId == itemId))
+        {
+            return true;
+        }
+
+        await using var salesDb = await SalesFactory.CreateDbContextAsync();
+        if (await salesDb.QuoteLines.AnyAsync(l => l.ItemId == itemId)
+            || await salesDb.SalesOrderLines.AnyAsync(l => l.ItemId == itemId)
+            || await salesDb.ShipmentLines.AnyAsync(l => l.ItemId == itemId))
+        {
+            return true;
+        }
+
+        return false;
+    }
+}
