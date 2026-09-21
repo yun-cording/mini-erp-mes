@@ -30,6 +30,7 @@ builder.Services.AddDbContext<ErpDbContext>(options =>
 // 화면 단위 서버측 권한 재검사 (MainLayout에서 사용). RBAC 매트릭스는 Menu/Role/RoleMenuPermission
 // (ErpDbContext 소유)만 보므로 모듈 DbContext와 무관하게 여기 한 번만 등록하면 된다.
 builder.Services.AddScoped<MenuAccessService>();
+builder.Services.AddScoped<RbacAdminService>();
 
 builder.Services.AddDbContextFactory<PurchaseDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));

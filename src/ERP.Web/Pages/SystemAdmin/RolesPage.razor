@@ -1,0 +1,157 @@
+@page "/system/roles"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.Security
+@using ERP.Core.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject RbacAdminService RbacAdminService
+
+<h1>역할관리</h1>
+<p>체크박스는 해당 역할이 그 메뉴를 볼 수 있는지(조회 권한)를 의미한다. 상위 메뉴 체크가 꺼져 있으면
+   하위 메뉴가 개별로 켜져 있어도 왼쪽 메뉴 트리에는 나타나지 않는다(상위→하위 순으로 펼쳐지는 구조라서).</p>
+
+<h2>새 역할 추가</h2>
+<div class="form-block">
+    <label>역할 코드 <input @bind="_newRoleCode" placeholder="예: WAREHOUSE" /></label>
+    <label>역할명 <input @bind="_newRoleName" placeholder="예: 창고담당" /></label>
+    <button @onclick="CreateRoleAsync">역할 추가</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+<h2>메뉴별 권한 매트릭스</h2>
+@if (_roles is null || _flattenedMenus is null)
+{
+    <p>불러오는 중...</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>메뉴</th>
+                @foreach (var role in _roles)
+                {
+                    <th>@role.Name</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (menu, depth) in _flattenedMenus)
+            {
+                <tr>
+                    <td style="padding-left: @(depth * 20)px">@menu.Name</td>
+                    @foreach (var role in _roles)
+                    {
+                        var key = (role.Id, menu.Id);
+                        <td>
+                            <input type="checkbox" checked="@_permissions.Contains(key)"
+                                   @onchange="@(e => TogglePermissionAsync(role.Id, menu.Id, (bool)e.Value!))" />
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private ErpDbContext? _erp;
+
+    private List<Role>? _roles;
+    private List<(Menu Menu, int Depth)>? _flattenedMenus;
+    private HashSet<(Guid RoleId, Guid MenuId)> _permissions = new();
+
+    private string _newRoleCode = string.Empty;
+    private string _newRoleName = string.Empty;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        await LoadAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _roles = await _erp!.AppRoles.OrderBy(r => r.Code).ToListAsync();
+
+        var allMenus = await _erp.Menus.ToListAsync();
+        _flattenedMenus = FlattenMenus(allMenus);
+
+        _permissions = (await _erp.RoleMenuPermissions
+            .Where(p => p.Permission == PermissionType.View)
+            .Select(p => new { p.RoleId, p.MenuId })
+            .ToListAsync())
+            .Select(p => (p.RoleId, p.MenuId))
+            .ToHashSet();
+    }
+
+    private static List<(Menu Menu, int Depth)> FlattenMenus(List<Menu> allMenus)
+    {
+        var byParent = allMenus.ToLookup(m => m.ParentMenuId);
+        var result = new List<(Menu, int)>();
+
+        void Walk(Guid? parentId, int depth)
+        {
+            foreach (var menu in byParent[parentId].OrderBy(m => m.SortOrder))
+            {
+                result.Add((menu, depth));
+                Walk(menu.Id, depth + 1);
+            }
+        }
+
+        Walk(null, 0);
+        return result;
+    }
+
+    private async Task CreateRoleAsync()
+    {
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_newRoleCode) || string.IsNullOrWhiteSpace(_newRoleName))
+        {
+            _errorMessage = "역할 코드와 역할명을 입력하세요.";
+            return;
+        }
+
+        try
+        {
+            await RbacAdminService.CreateRoleAsync(_erp!, _newRoleCode.Trim().ToUpperInvariant(), _newRoleName.Trim());
+        }
+        catch (InvalidOperationException ex)
+        {
+            _errorMessage = ex.Message;
+            return;
+        }
+
+        _newRoleCode = string.Empty;
+        _newRoleName = string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task TogglePermissionAsync(Guid roleId, Guid menuId, bool enabled)
+    {
+        var key = (roleId, menuId);
+        await RbacAdminService.SetRoleMenuPermissionAsync(_erp!, roleId, menuId, enabled);
+
+        if (enabled)
+        {
+            _permissions.Add(key);
+        }
+        else
+        {
+            _permissions.Remove(key);
+        }
+    }
+}

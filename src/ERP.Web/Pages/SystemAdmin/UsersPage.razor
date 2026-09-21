@@ -1,0 +1,188 @@
+@page "/system/users"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.Security
+@using ERP.Core.Services
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject UserManager<ApplicationUser> UserManager
+@inject RbacAdminService RbacAdminService
+
+<h1>사용자관리</h1>
+<p>한 사용자가 여러 역할을 동시에 가질 수 있다. 체크박스로 역할을 켜고 끄면 바로 반영된다.</p>
+
+<h2>사용자 목록</h2>
+@if (_roles is null || _users is null)
+{
+    <p>불러오는 중...</p>
+}
+else
+{
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>아이디</th>
+                <th>이메일</th>
+                <th>부서</th>
+                @foreach (var role in _roles)
+                {
+                    <th>@role.Name</th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var user in _users)
+            {
+                <tr>
+                    <td>@user.UserName</td>
+                    <td>@user.Email</td>
+                    <td>@user.DepartmentName</td>
+                    @foreach (var role in _roles)
+                    {
+                        var key = (user.Id, role.Id);
+                        <td>
+                            <input type="checkbox" checked="@_userRoles.Contains(key)"
+                                   @onchange="@(e => ToggleUserRoleAsync(user.Id, role.Id, (bool)e.Value!))" />
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<h2>새 사용자 추가</h2>
+<div class="form-block">
+    <label>아이디 <input @bind="_newUserName" /></label>
+    <label>이메일 <input @bind="_newEmail" /></label>
+    <label>부서 <input @bind="_newDepartment" /></label>
+    <label>초기 비밀번호 <input type="password" @bind="_newPassword" /></label>
+
+    <p>역할</p>
+    @if (_roles is not null)
+    {
+        @foreach (var role in _roles)
+        {
+            <label style="display:inline-block; margin-right:12px;">
+                <input type="checkbox" checked="@_newUserRoleIds.Contains(role.Id)"
+                       @onchange="@(e => ToggleNewUserRole(role.Id, (bool)e.Value!))" />
+                @role.Name
+            </label>
+        }
+    }
+
+    <div>
+        <button @onclick="CreateUserAsync">사용자 추가</button>
+    </div>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+
+    private List<Role>? _roles;
+    private List<ApplicationUser>? _users;
+    private HashSet<(Guid UserId, Guid RoleId)> _userRoles = new();
+
+    private string _newUserName = string.Empty;
+    private string _newEmail = string.Empty;
+    private string _newDepartment = string.Empty;
+    private string _newPassword = string.Empty;
+    private HashSet<Guid> _newUserRoleIds = new();
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        await LoadAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _roles = await _erp!.AppRoles.OrderBy(r => r.Code).ToListAsync();
+        _users = await _erp.Users.OrderBy(u => u.UserName).ToListAsync();
+
+        _userRoles = (await _erp.AppUserRoles
+            .Select(ur => new { ur.UserId, ur.RoleId })
+            .ToListAsync())
+            .Select(ur => (ur.UserId, ur.RoleId))
+            .ToHashSet();
+    }
+
+    private async Task ToggleUserRoleAsync(Guid userId, Guid roleId, bool enabled)
+    {
+        var key = (userId, roleId);
+        await RbacAdminService.SetUserRoleAsync(_erp!, userId, roleId, enabled);
+
+        if (enabled)
+        {
+            _userRoles.Add(key);
+        }
+        else
+        {
+            _userRoles.Remove(key);
+        }
+    }
+
+    private void ToggleNewUserRole(Guid roleId, bool enabled)
+    {
+        if (enabled)
+        {
+            _newUserRoleIds.Add(roleId);
+        }
+        else
+        {
+            _newUserRoleIds.Remove(roleId);
+        }
+    }
+
+    private async Task CreateUserAsync()
+    {
+        _errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(_newUserName) || string.IsNullOrWhiteSpace(_newPassword))
+        {
+            _errorMessage = "아이디와 초기 비밀번호를 입력하세요.";
+            return;
+        }
+
+        var user = new ApplicationUser
+        {
+            UserName = _newUserName.Trim(),
+            Email = string.IsNullOrWhiteSpace(_newEmail) ? $"{_newUserName.Trim()}@erp.local" : _newEmail.Trim(),
+            EmailConfirmed = true,
+            DepartmentName = string.IsNullOrWhiteSpace(_newDepartment) ? null : _newDepartment.Trim(),
+        };
+
+        var result = await UserManager.CreateAsync(user, _newPassword);
+        if (!result.Succeeded)
+        {
+            _errorMessage = string.Join(", ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        foreach (var roleId in _newUserRoleIds)
+        {
+            await RbacAdminService.SetUserRoleAsync(_erp!, user.Id, roleId, true);
+        }
+
+        _newUserName = string.Empty;
+        _newEmail = string.Empty;
+        _newDepartment = string.Empty;
+        _newPassword = string.Empty;
+        _newUserRoleIds = new HashSet<Guid>();
+
+        await LoadAsync();
+    }
+}
