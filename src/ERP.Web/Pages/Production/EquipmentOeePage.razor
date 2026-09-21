@@ -1,0 +1,253 @@
+@page "/production/equipment-oee"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Production.Data
+@using ERP.Modules.Production.Entities
+@using ERP.Modules.Production.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<ProductionDbContext> ProductionFactory
+@inject ProductionService ProductionService
+
+<h1>설비가동 / OEE</h1>
+<p>OEE(설비종합효율) = 가동률 x 성능가동률 x 양품률. 표준 CAPA(작업장 마스터)를 시간당 표준 생산수량으로 사용해 성능가동률을 계산한다.</p>
+
+<h2>설비별 평균 OEE</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>설비</th>
+            <th>가동률</th>
+            <th>성능가동률</th>
+            <th>양품률</th>
+            <th>OEE</th>
+            <th>이력 건수</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_equipmentSummaries is not null)
+        {
+            @if (_equipmentSummaries.Count == 0)
+            {
+                <tr><td colspan="6">등록된 설비가동이력이 없습니다.</td></tr>
+            }
+            @foreach (var s in _equipmentSummaries)
+            {
+                <tr>
+                    <td>@s.EquipmentName</td>
+                    <td>@s.Availability.ToString("P1")</td>
+                    <td>@s.Performance.ToString("P1")</td>
+                    <td>@s.Quality.ToString("P1")</td>
+                    <td class="@(s.Oee < 0.85m ? "kpi-warn-text" : "")">@s.Oee.ToString("P1")</td>
+                    <td>@s.LogCount</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>설비가동이력 등록</h2>
+<div class="form-block">
+    <label>설비
+        <select @bind="_equipmentId" @bind:after="OnEquipmentChanged">
+            <option value="">선택</option>
+            @foreach (var eq in _equipments)
+            {
+                <option value="@eq.Id">@eq.Code - @eq.Name</option>
+            }
+        </select>
+    </label>
+    <label>가동일자 <input type="date" @bind="_logDate" /></label>
+    <label>계획가동시간(분) <input type="number" step="1" @bind="_plannedMinutes" /></label>
+    <label>비가동시간(분, 고장/정지) <input type="number" step="1" @bind="_downtimeMinutes" /></label>
+    <label>생산수량 <input type="number" step="1" @bind="_producedQuantity" /></label>
+    <label>양품수량 <input type="number" step="1" @bind="_goodQuantity" /></label>
+    <label>비고 <input @bind="_note" /></label>
+
+    @if (_previewEquipment is not null)
+    {
+        var preview = OeeCalculator.Calculate(_plannedMinutes, _downtimeMinutes, CapacityFor(_previewEquipment.Id), _producedQuantity, _goodQuantity);
+        <p>미리보기 — 가동률 @preview.Availability.ToString("P1") x 성능가동률 @preview.Performance.ToString("P1") x 양품률 @preview.Quality.ToString("P1") = OEE <strong>@preview.Oee.ToString("P1")</strong></p>
+    }
+
+    <button @onclick="RegisterLogAsync">가동이력 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+<h2>설비가동이력 목록</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>이력번호</th>
+            <th>설비</th>
+            <th>가동일자</th>
+            <th>계획/비가동(분)</th>
+            <th>생산/양품수량</th>
+            <th>가동률</th>
+            <th>성능가동률</th>
+            <th>양품률</th>
+            <th>OEE</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_logs is not null)
+        {
+            @foreach (var log in _logs)
+            {
+                var r = OeeCalculator.Calculate(log.PlannedMinutes, log.DowntimeMinutes, CapacityFor(log.EquipmentId), log.ProducedQuantity, log.GoodQuantity);
+                <tr>
+                    <td>@log.Code</td>
+                    <td>@EquipmentName(log.EquipmentId)</td>
+                    <td>@log.LogDate</td>
+                    <td>@log.PlannedMinutes / @log.DowntimeMinutes</td>
+                    <td>@log.ProducedQuantity / @log.GoodQuantity</td>
+                    <td>@r.Availability.ToString("P1")</td>
+                    <td>@r.Performance.ToString("P1")</td>
+                    <td>@r.Quality.ToString("P1")</td>
+                    <td>@r.Oee.ToString("P1")</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private ProductionDbContext? _productionDb;
+
+    private List<Equipment> _equipments = new();
+    private Dictionary<Guid, Equipment> _equipmentsById = new();
+    private Dictionary<Guid, decimal> _capacityByEquipmentId = new();
+    private List<EquipmentRunLog>? _logs;
+    private List<EquipmentSummary>? _equipmentSummaries;
+
+    private Guid _equipmentId;
+    private Equipment? _previewEquipment;
+    private DateTime _logDate = DateTime.Today;
+    private decimal _plannedMinutes = 480;
+    private decimal _downtimeMinutes;
+    private decimal _producedQuantity;
+    private decimal _goodQuantity;
+    private string? _note;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _productionDb = await ProductionFactory.CreateDbContextAsync();
+
+        _equipments = await _erp.Equipments.OrderBy(e => e.Code).ToListAsync();
+        _equipmentsById = _equipments.ToDictionary(e => e.Id);
+
+        var workCenters = await _erp.WorkCenters.ToDictionaryAsync(w => w.Id);
+        _capacityByEquipmentId = _equipments.ToDictionary(
+            e => e.Id,
+            e => workCenters.TryGetValue(e.WorkCenterId, out var wc) ? wc.StandardCapacity : 0m);
+
+        await LoadLogsAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_productionDb is not null) await _productionDb.DisposeAsync();
+    }
+
+    private async Task LoadLogsAsync()
+    {
+        _logs = await _productionDb!.EquipmentRunLogs
+            .OrderByDescending(l => l.LogDate)
+            .ToListAsync();
+
+        _equipmentSummaries = _logs
+            .GroupBy(l => l.EquipmentId)
+            .Select(g =>
+            {
+                var totalPlanned = g.Sum(l => l.PlannedMinutes);
+                var totalDowntime = g.Sum(l => l.DowntimeMinutes);
+                var totalProduced = g.Sum(l => l.ProducedQuantity);
+                var totalGood = g.Sum(l => l.GoodQuantity);
+                var r = OeeCalculator.Calculate(totalPlanned, totalDowntime, CapacityFor(g.Key), totalProduced, totalGood);
+
+                return new EquipmentSummary
+                {
+                    EquipmentName = EquipmentName(g.Key),
+                    Availability = r.Availability,
+                    Performance = r.Performance,
+                    Quality = r.Quality,
+                    Oee = r.Oee,
+                    LogCount = g.Count(),
+                };
+            })
+            .OrderBy(s => s.EquipmentName)
+            .ToList();
+    }
+
+    private decimal CapacityFor(Guid equipmentId) => _capacityByEquipmentId.TryGetValue(equipmentId, out var cap) ? cap : 0m;
+    private string EquipmentName(Guid id) => _equipmentsById.TryGetValue(id, out var eq) ? $"{eq.Code} - {eq.Name}" : "(알 수 없음)";
+
+    private void OnEquipmentChanged()
+    {
+        _previewEquipment = _equipmentId == Guid.Empty ? null : _equipmentsById.GetValueOrDefault(_equipmentId);
+    }
+
+    private async Task RegisterLogAsync()
+    {
+        _errorMessage = null;
+
+        if (_equipmentId == Guid.Empty)
+        {
+            _errorMessage = "설비를 선택하세요.";
+            return;
+        }
+
+        if (_plannedMinutes <= 0)
+        {
+            _errorMessage = "계획가동시간은 0보다 커야 합니다.";
+            return;
+        }
+
+        if (_goodQuantity > _producedQuantity)
+        {
+            _errorMessage = "양품수량은 생산수량을 넘을 수 없습니다.";
+            return;
+        }
+
+        await ProductionService.RegisterEquipmentRunLogAsync(
+            _productionDb!,
+            _equipmentId,
+            DateOnly.FromDateTime(_logDate),
+            _plannedMinutes,
+            _downtimeMinutes,
+            _producedQuantity,
+            _goodQuantity,
+            _note);
+
+        _equipmentId = Guid.Empty;
+        _previewEquipment = null;
+        _logDate = DateTime.Today;
+        _plannedMinutes = 480;
+        _downtimeMinutes = 0;
+        _producedQuantity = 0;
+        _goodQuantity = 0;
+        _note = null;
+
+        await LoadLogsAsync();
+    }
+
+    private class EquipmentSummary
+    {
+        public string EquipmentName { get; set; } = default!;
+        public decimal Availability { get; set; }
+        public decimal Performance { get; set; }
+        public decimal Quality { get; set; }
+        public decimal Oee { get; set; }
+        public int LogCount { get; set; }
+    }
+}

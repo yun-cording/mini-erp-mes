@@ -172,3 +172,8 @@ main {
     color: #555;
     font-size: 0.9rem;
 }
+
+.kpi-warn-text {
+    color: #c0392b;
+    font-weight: 600;
+}

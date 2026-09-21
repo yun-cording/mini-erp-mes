@@ -114,5 +114,18 @@ public static class MasterDataSeeder
             });
             await db.SaveChangesAsync();
         }
+
+        if (!await db.WorkCenters.AnyAsync())
+        {
+            db.WorkCenters.Add(new WorkCenter { Id = Guid.NewGuid(), Code = "WC-01", Name = "조립1라인", StandardCapacity = 20m });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Equipments.AnyAsync())
+        {
+            var workCenter = await db.WorkCenters.FirstAsync(w => w.Code == "WC-01");
+            db.Equipments.Add(new Equipment { Id = Guid.NewGuid(), Code = "EQ-01", Name = "브라켓 조립기", WorkCenterId = workCenter.Id });
+            await db.SaveChangesAsync();
+        }
     }
 }

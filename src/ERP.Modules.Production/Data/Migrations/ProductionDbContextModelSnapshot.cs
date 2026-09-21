@@ -22,6 +22,47 @@ namespace ERP.Modules.Production.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ERP.Modules.Production.Entities.EquipmentRunLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("DowntimeMinutes")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid>("EquipmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("GoodQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<DateOnly>("LogDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("PlannedMinutes")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("ProducedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("EquipmentId");
+
+                    b.ToTable("EquipmentRunLogs");
+                });
+
             modelBuilder.Entity("ERP.Modules.Production.Entities.ProductionResult", b =>
                 {
                     b.Property<Guid>("Id")

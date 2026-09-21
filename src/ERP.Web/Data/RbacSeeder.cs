@@ -42,6 +42,7 @@ public static class RbacSeeder
         var prdMenu = await EnsureMenuAsync(db, "PRD", "생산관리", null, null, 3);
         var prdPlan = await EnsureMenuAsync(db, "PRD_PLAN", "BOM/생산계획", prdMenu.Id, "/production/plans", 1);
         var prdWo = await EnsureMenuAsync(db, "PRD_WO", "작업지시", prdMenu.Id, "/production/work-orders", 2);
+        var prdOee = await EnsureMenuAsync(db, "PRD_OEE", "설비가동/OEE", prdMenu.Id, "/production/equipment-oee", 3);
 
         var salMenu = await EnsureMenuAsync(db, "SAL", "영업관리", null, null, 4);
         var salQuote = await EnsureMenuAsync(db, "SAL_QUOTE", "견적", salMenu.Id, "/sales/quotes", 1);
@@ -58,14 +59,14 @@ public static class RbacSeeder
         {
             purMenu, purReq, purPo, purGrn,
             quaMenu, quaInbound, quaProcess, quaOutgoing,
-            prdMenu, prdPlan, prdWo,
+            prdMenu, prdPlan, prdWo, prdOee,
             salMenu, salQuote, salOrder, salShip, salInvoice,
             sysMenu, sysUser, sysRole,
         };
 
         await EnsurePermissionsAsync(db, purchase, purMenu, purReq, purPo, purGrn);
         await EnsurePermissionsAsync(db, quality, quaMenu, quaInbound, quaProcess, quaOutgoing);
-        await EnsurePermissionsAsync(db, production, prdMenu, prdPlan, prdWo);
+        await EnsurePermissionsAsync(db, production, prdMenu, prdPlan, prdWo, prdOee);
         await EnsurePermissionsAsync(db, sales, salMenu, salQuote, salOrder, salShip, salInvoice);
         await EnsurePermissionsAsync(db, sysAdmin, allMenus);
         await db.SaveChangesAsync();

@@ -18,6 +18,7 @@ public class ProductionService
         {
             "WO" => await db.WorkOrders.CountAsync(w => w.Code.StartsWith(likePrefix), ct),
             "PRR" => await db.ProductionResults.CountAsync(r => r.Code.StartsWith(likePrefix), ct),
+            "EQL" => await db.EquipmentRunLogs.CountAsync(r => r.Code.StartsWith(likePrefix), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(prefix)),
         };
 
@@ -132,5 +133,34 @@ public class ProductionService
         }
 
         await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<EquipmentRunLog> RegisterEquipmentRunLogAsync(
+        ProductionDbContext db,
+        Guid equipmentId,
+        DateOnly logDate,
+        decimal plannedMinutes,
+        decimal downtimeMinutes,
+        decimal producedQuantity,
+        decimal goodQuantity,
+        string? note,
+        CancellationToken ct = default)
+    {
+        var log = new EquipmentRunLog
+        {
+            Id = Guid.NewGuid(),
+            Code = await GenerateCodeAsync(db, "EQL", ct),
+            EquipmentId = equipmentId,
+            LogDate = logDate,
+            PlannedMinutes = plannedMinutes,
+            DowntimeMinutes = downtimeMinutes,
+            ProducedQuantity = producedQuantity,
+            GoodQuantity = goodQuantity,
+            Note = note,
+        };
+
+        db.EquipmentRunLogs.Add(log);
+        await db.SaveChangesAsync(ct);
+        return log;
     }
 }

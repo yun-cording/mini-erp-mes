@@ -7,6 +7,7 @@
 @using ERP.Modules.Quality.Entities
 @using ERP.Modules.Production.Data
 @using ERP.Modules.Production.Entities
+@using ERP.Modules.Production.Services
 @using ERP.Modules.Sales.Data
 @using ERP.Modules.Sales.Entities
 @using Microsoft.EntityFrameworkCore
@@ -67,6 +68,10 @@ else
             <div class="kpi-value">@_summary.MonthlyProductionAchievementRate.ToString("P1")</div>
             <div class="kpi-label">이번달 계획 대비 생산달성률</div>
         </div>
+        <div class="kpi-tile @(_summary.EquipmentLogCount > 0 && _summary.AverageOee < 0.85m ? "kpi-warn" : "")">
+            <div class="kpi-value">@(_summary.EquipmentLogCount == 0 ? "-" : _summary.AverageOee.ToString("P1"))</div>
+            <div class="kpi-label">설비 평균 OEE (가동률x성능x양품률)</div>
+        </div>
     </div>
 
     <h2>영업</h2>
@@ -98,6 +103,7 @@ else
         await using var salesDb = await SalesFactory.CreateDbContextAsync();
 
         var today = DateOnly.FromDateTime(DateTime.Today);
+        var oee = await ComputeAverageOeeAsync(erp, productionDb);
 
         _summary = new DashboardSummary
         {
@@ -111,6 +117,8 @@ else
 
             InProgressWorkOrderCount = await productionDb.WorkOrders.CountAsync(w => w.Status != WorkOrderStatus.Completed),
             MonthlyProductionAchievementRate = await ComputeMonthlyProductionAchievementRateAsync(productionDb, today),
+            AverageOee = oee.AverageOee,
+            EquipmentLogCount = oee.EquipmentLogCount,
 
             MonthlyRevenue = await salesDb.SalesInvoices
                 .Where(i => i.InvoiceDate.Year == today.Year && i.InvoiceDate.Month == today.Month)
@@ -175,6 +183,39 @@ else
         return planned == 0 ? 0m : completed / planned;
     }
 
+    private static async Task<(decimal AverageOee, int EquipmentLogCount)> ComputeAverageOeeAsync(ErpDbContext erp, ProductionDbContext productionDb)
+    {
+        var logs = await productionDb.EquipmentRunLogs.ToListAsync();
+        if (logs.Count == 0)
+        {
+            return (0m, 0);
+        }
+
+        var workCenters = await erp.WorkCenters.ToDictionaryAsync(w => w.Id);
+        var equipments = await erp.Equipments.ToDictionaryAsync(e => e.Id);
+
+        // 설비마다 표준 CAPA(시간당 표준 생산수량)가 달라 원시 수치를 그냥 합산할 수 없으므로,
+        // 설비별 OEE를 각각 계산한 뒤 그 평균을 "설비 평균 OEE"로 쓴다.
+        var oeeByEquipment = logs
+            .GroupBy(l => l.EquipmentId)
+            .Select(g =>
+            {
+                var capacity = equipments.TryGetValue(g.Key, out var eq) && workCenters.TryGetValue(eq.WorkCenterId, out var wc)
+                    ? wc.StandardCapacity
+                    : 0m;
+
+                return OeeCalculator.Calculate(
+                    g.Sum(l => l.PlannedMinutes),
+                    g.Sum(l => l.DowntimeMinutes),
+                    capacity,
+                    g.Sum(l => l.ProducedQuantity),
+                    g.Sum(l => l.GoodQuantity)).Oee;
+            })
+            .ToList();
+
+        return (oeeByEquipment.Average(), logs.Count);
+    }
+
     private static async Task<int> CountUninvoicedShipmentsAsync(SalesDbContext db)
     {
         var invoicedShipmentIds = (await db.SalesInvoices.Select(i => i.ShipmentId).ToListAsync()).ToHashSet();
@@ -203,6 +244,8 @@ else
 
         public int InProgressWorkOrderCount { get; set; }
         public decimal MonthlyProductionAchievementRate { get; set; }
+        public decimal AverageOee { get; set; }
+        public int EquipmentLogCount { get; set; }
 
         public decimal MonthlyRevenue { get; set; }
         public int UninvoicedShipmentCount { get; set; }

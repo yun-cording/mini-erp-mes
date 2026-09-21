@@ -14,6 +14,7 @@ public class ProductionDbContext : DbContext
     public DbSet<WorkOrder> WorkOrders => Set<WorkOrder>();
     public DbSet<WorkOrderMaterialLine> WorkOrderMaterialLines => Set<WorkOrderMaterialLine>();
     public DbSet<ProductionResult> ProductionResults => Set<ProductionResult>();
+    public DbSet<EquipmentRunLog> EquipmentRunLogs => Set<EquipmentRunLog>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -29,6 +30,11 @@ public class ProductionDbContext : DbContext
 
         builder.Entity<ProductionResult>()
             .HasIndex(r => r.Code).IsUnique();
+
+        builder.Entity<EquipmentRunLog>()
+            .HasIndex(r => r.Code).IsUnique();
+        builder.Entity<EquipmentRunLog>()
+            .HasIndex(r => r.EquipmentId);
 
         foreach (var property in builder.Model.GetEntityTypes()
             .SelectMany(t => t.GetProperties())
