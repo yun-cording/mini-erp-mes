@@ -1,0 +1,223 @@
+@page "/quality/status"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Quality.Data
+@using ERP.Modules.Quality.Entities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<QualityDbContext> QualityFactory
+@inject NavigationManager Nav
+
+<h1>품질현황</h1>
+<p class="hint">행을 더블클릭하면 해당 등록화면으로 이동합니다.</p>
+
+<h2>수입검사</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>검사번호</th>
+            <th>품목</th>
+            <th>검사일</th>
+            <th>합격/불합격</th>
+            <th>결과</th>
+            <th>검사원</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_inbound is null)
+        {
+            <tr><td colspan="6">불러오는 중...</td></tr>
+        }
+        else if (_inbound.Count == 0)
+        {
+            <tr><td colspan="6">등록된 수입검사가 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var i in _inbound)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/quality/inbound-inspection"))">
+                    <td>@i.Code</td>
+                    <td>@ItemName(i.ItemId)</td>
+                    <td>@i.InspectionDate</td>
+                    <td>@i.PassedQuantity / @i.FailedQuantity</td>
+                    <td>@ResultLabel(i.Result)</td>
+                    <td>@i.InspectorName</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>공정검사</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>검사번호</th>
+            <th>품목</th>
+            <th>검사일</th>
+            <th>합격/불합격</th>
+            <th>결과</th>
+            <th>검사원</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_process is null)
+        {
+            <tr><td colspan="6">불러오는 중...</td></tr>
+        }
+        else if (_process.Count == 0)
+        {
+            <tr><td colspan="6">등록된 공정검사가 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var i in _process)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/quality/process-inspection"))">
+                    <td>@i.Code</td>
+                    <td>@ItemName(i.ItemId)</td>
+                    <td>@i.InspectionDate</td>
+                    <td>@i.PassedQuantity / @i.FailedQuantity</td>
+                    <td>@ResultLabel(i.Result)</td>
+                    <td>@i.InspectorName</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>출하검사</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>검사번호</th>
+            <th>품목</th>
+            <th>검사일</th>
+            <th>합격/불합격</th>
+            <th>결과</th>
+            <th>검사원</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_outgoing is null)
+        {
+            <tr><td colspan="6">불러오는 중...</td></tr>
+        }
+        else if (_outgoing.Count == 0)
+        {
+            <tr><td colspan="6">등록된 출하검사가 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var i in _outgoing)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/quality/outgoing-inspection"))">
+                    <td>@i.Code</td>
+                    <td>@ItemName(i.ItemId)</td>
+                    <td>@i.InspectionDate</td>
+                    <td>@i.PassedQuantity / @i.FailedQuantity</td>
+                    <td>@ResultLabel(i.Result)</td>
+                    <td>@i.InspectorName</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>부적합보고서(NCR)</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>보고서번호</th>
+            <th>구분</th>
+            <th>품목</th>
+            <th>수량</th>
+            <th>등록일</th>
+            <th>상태</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_ncrs is null)
+        {
+            <tr><td colspan="6">불러오는 중...</td></tr>
+        }
+        else if (_ncrs.Count == 0)
+        {
+            <tr><td colspan="6">등록된 부적합보고서가 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var n in _ncrs)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo(SourceRoute(n.SourceType)))">
+                    <td>@n.Code</td>
+                    <td>@SourceLabel(n.SourceType)</td>
+                    <td>@ItemName(n.ItemId)</td>
+                    <td>@n.Quantity</td>
+                    <td>@n.ReportedDate</td>
+                    <td>@(n.Status == NonconformanceStatus.Open ? "미종결" : "종결")</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private QualityDbContext? _db;
+
+    private Dictionary<Guid, Item> _itemsById = new();
+
+    private List<InboundInspection>? _inbound;
+    private List<ProcessInspection>? _process;
+    private List<OutgoingInspection>? _outgoing;
+    private List<NonconformanceReport>? _ncrs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await QualityFactory.CreateDbContextAsync();
+
+        _itemsById = await _erp.Items.ToDictionaryAsync(i => i.Id);
+
+        _inbound = await _db.InboundInspections.OrderByDescending(i => i.InspectionDate).ToListAsync();
+        _process = await _db.ProcessInspections.OrderByDescending(i => i.InspectionDate).ToListAsync();
+        _outgoing = await _db.OutgoingInspections.OrderByDescending(i => i.InspectionDate).ToListAsync();
+        _ncrs = await _db.NonconformanceReports.OrderByDescending(n => n.ReportedDate).ToListAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+
+    private static string ResultLabel(InspectionResult result) => result switch
+    {
+        InspectionResult.Passed => "합격",
+        InspectionResult.Failed => "불합격",
+        InspectionResult.PartiallyPassed => "부분합격",
+        _ => result.ToString(),
+    };
+
+    private static string SourceLabel(InspectionSourceType type) => type switch
+    {
+        InspectionSourceType.Inbound => "수입",
+        InspectionSourceType.Process => "공정",
+        InspectionSourceType.Outgoing => "출하",
+        _ => type.ToString(),
+    };
+
+    private static string SourceRoute(InspectionSourceType type) => type switch
+    {
+        InspectionSourceType.Inbound => "/quality/inbound-inspection",
+        InspectionSourceType.Process => "/quality/process-inspection",
+        InspectionSourceType.Outgoing => "/quality/outgoing-inspection",
+        _ => "/quality/inbound-inspection",
+    };
+}

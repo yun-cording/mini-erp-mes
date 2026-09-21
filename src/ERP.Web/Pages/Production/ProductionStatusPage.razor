@@ -1,0 +1,168 @@
+@page "/production/status"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Production.Data
+@using ERP.Modules.Production.Entities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<ProductionDbContext> ProductionFactory
+@inject NavigationManager Nav
+
+<h1>생산현황</h1>
+<p class="hint">행을 더블클릭하면 해당 등록화면으로 이동합니다. BOM 구성은 <a href="/production/bom-status">BOM현황</a> 화면에서 볼 수 있습니다.</p>
+
+<h2>작업지시</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>작업지시번호</th>
+            <th>품목</th>
+            <th>계획수량</th>
+            <th>완료수량</th>
+            <th>착수일</th>
+            <th>상태</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_workOrders is null)
+        {
+            <tr><td colspan="6">불러오는 중...</td></tr>
+        }
+        else if (_workOrders.Count == 0)
+        {
+            <tr><td colspan="6">등록된 작업지시가 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var wo in _workOrders)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/production/work-orders"))">
+                    <td>@wo.Code</td>
+                    <td>@ItemName(wo.ItemId)</td>
+                    <td>@wo.PlannedQuantity</td>
+                    <td>@wo.CompletedQuantity</td>
+                    <td>@wo.PlannedStartDate</td>
+                    <td>@WorkOrderStatusLabel(wo.Status)</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>생산실적</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>실적번호</th>
+            <th>작업지시</th>
+            <th>산출수량</th>
+            <th>양품/불량</th>
+            <th>상태</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_results is null)
+        {
+            <tr><td colspan="5">불러오는 중...</td></tr>
+        }
+        else if (_results.Count == 0)
+        {
+            <tr><td colspan="5">등록된 생산실적이 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var r in _results)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/production/work-orders"))">
+                    <td>@r.Code</td>
+                    <td>@WorkOrderCode(r.WorkOrderId)</td>
+                    <td>@r.ReportedQuantity</td>
+                    <td>@r.GoodQuantity / @r.DefectQuantity</td>
+                    <td>@(r.Status == ProductionResultStatus.Draft ? "검사대기" : "확정")</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>설비가동이력</h2>
+<table class="grid grid-nav">
+    <thead>
+        <tr>
+            <th>이력번호</th>
+            <th>설비</th>
+            <th>가동일자</th>
+            <th>생산/양품수량</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_logs is null)
+        {
+            <tr><td colspan="4">불러오는 중...</td></tr>
+        }
+        else if (_logs.Count == 0)
+        {
+            <tr><td colspan="4">등록된 설비가동이력이 없습니다.</td></tr>
+        }
+        else
+        {
+            @foreach (var log in _logs)
+            {
+                <tr @ondblclick="@(() => Nav.NavigateTo("/production/equipment-oee"))">
+                    <td>@log.Code</td>
+                    <td>@EquipmentName(log.EquipmentId)</td>
+                    <td>@log.LogDate</td>
+                    <td>@log.ProducedQuantity / @log.GoodQuantity</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private ProductionDbContext? _db;
+
+    private Dictionary<Guid, Item> _itemsById = new();
+    private Dictionary<Guid, Equipment> _equipmentsById = new();
+    private Dictionary<Guid, string> _workOrderCodes = new();
+
+    private List<WorkOrder>? _workOrders;
+    private List<ProductionResult>? _results;
+    private List<EquipmentRunLog>? _logs;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await ProductionFactory.CreateDbContextAsync();
+
+        _itemsById = await _erp.Items.ToDictionaryAsync(i => i.Id);
+        _equipmentsById = await _erp.Equipments.ToDictionaryAsync(e => e.Id);
+
+        _workOrders = await _db.WorkOrders.OrderByDescending(w => w.PlannedStartDate).ToListAsync();
+        _workOrderCodes = _workOrders.ToDictionary(w => w.Id, w => w.Code);
+
+        _results = await _db.ProductionResults.OrderByDescending(r => r.ResultDate).ToListAsync();
+        _logs = await _db.EquipmentRunLogs.OrderByDescending(l => l.LogDate).ToListAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+    private string EquipmentName(Guid id) => _equipmentsById.TryGetValue(id, out var eq) ? $"{eq.Code} - {eq.Name}" : "(알 수 없음)";
+    private string WorkOrderCode(Guid id) => _workOrderCodes.TryGetValue(id, out var code) ? code : "(알 수 없음)";
+
+    private static string WorkOrderStatusLabel(WorkOrderStatus status) => status switch
+    {
+        WorkOrderStatus.Draft => "초안",
+        WorkOrderStatus.Released => "착수(자재투입완료)",
+        WorkOrderStatus.Completed => "완료",
+        _ => status.ToString(),
+    };
+}

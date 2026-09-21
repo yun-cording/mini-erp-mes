@@ -177,3 +177,48 @@ main {
     color: #c0392b;
     font-weight: 600;
 }
+
+.grid-nav tbody tr {
+    cursor: pointer;
+}
+
+.grid-nav tbody tr:hover {
+    background: #eef4fb;
+}
+
+.hint {
+    color: #666;
+    font-size: 0.9rem;
+    margin-top: -8px;
+}
+
+.bom-tree ul {
+    list-style: none;
+    margin: 0;
+    padding-left: 20px;
+}
+
+.bom-tree > ul {
+    padding-left: 0;
+}
+
+.bom-tree li {
+    padding: 4px 0;
+}
+
+.bom-node {
+    display: inline-block;
+    padding: 4px 8px;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.bom-node:hover {
+    background: #eef4fb;
+}
+
+.bom-root > .bom-node {
+    background: #f4f6f8;
+    font-weight: 600;
+}

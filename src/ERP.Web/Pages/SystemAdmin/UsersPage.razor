@@ -11,7 +11,7 @@
 @inject RbacAdminService RbacAdminService
 
 <h1>사용자관리</h1>
-<p>한 사용자가 여러 역할을 동시에 가질 수 있다. 체크박스로 역할을 켜고 끄면 바로 반영된다.</p>
+<p>한 사용자가 여러 역할을 동시에 가질 수 있다. 역할 체크박스는 바로 반영되고, 아이디/이메일/부서/비밀번호는 <b>수정</b> 버튼으로 편집한다.</p>
 
 <h2>사용자 목록</h2>
 @if (_roles is null || _users is null)
@@ -30,24 +30,51 @@ else
                 {
                     <th>@role.Name</th>
                 }
+                <th></th>
             </tr>
         </thead>
         <tbody>
             @foreach (var user in _users)
             {
-                <tr>
-                    <td>@user.UserName</td>
-                    <td>@user.Email</td>
-                    <td>@user.DepartmentName</td>
-                    @foreach (var role in _roles)
-                    {
-                        var key = (user.Id, role.Id);
-                        <td>
-                            <input type="checkbox" checked="@_userRoles.Contains(key)"
-                                   @onchange="@(e => ToggleUserRoleAsync(user.Id, role.Id, (bool)e.Value!))" />
+                @if (_editingUserId == user.Id)
+                {
+                    <tr>
+                        <td><input @bind="_editUserName" /></td>
+                        <td><input @bind="_editEmail" /></td>
+                        <td><input @bind="_editDepartment" /></td>
+                        <td colspan="@(_roles.Count)">
+                            새 비밀번호(선택, 비워두면 기존 비밀번호 유지)
+                            <input type="password" @bind="_editNewPassword" />
                         </td>
+                        <td>
+                            <button @onclick="SaveEditAsync">저장</button>
+                            <button @onclick="CancelEdit">취소</button>
+                        </td>
+                    </tr>
+                    @if (_editErrorMessage is not null)
+                    {
+                        <tr>
+                            <td colspan="@(4 + _roles.Count)"><span class="error">@_editErrorMessage</span></td>
+                        </tr>
                     }
-                </tr>
+                }
+                else
+                {
+                    <tr>
+                        <td>@user.UserName</td>
+                        <td>@user.Email</td>
+                        <td>@user.DepartmentName</td>
+                        @foreach (var role in _roles)
+                        {
+                            var key = (user.Id, role.Id);
+                            <td>
+                                <input type="checkbox" checked="@_userRoles.Contains(key)"
+                                       @onchange="@(e => ToggleUserRoleAsync(user.Id, role.Id, (bool)e.Value!))" />
+                            </td>
+                        }
+                        <td><button @onclick="() => StartEdit(user)">수정</button></td>
+                    </tr>
+                }
             }
         </tbody>
     </table>
@@ -96,6 +123,13 @@ else
     private string _newPassword = string.Empty;
     private HashSet<Guid> _newUserRoleIds = new();
     private string? _errorMessage;
+
+    private Guid? _editingUserId;
+    private string _editUserName = string.Empty;
+    private string _editEmail = string.Empty;
+    private string _editDepartment = string.Empty;
+    private string _editNewPassword = string.Empty;
+    private string? _editErrorMessage;
 
     protected override async Task OnInitializedAsync()
     {
@@ -183,6 +217,87 @@ else
         _newPassword = string.Empty;
         _newUserRoleIds = new HashSet<Guid>();
 
+        await LoadAsync();
+    }
+
+    private void StartEdit(ApplicationUser user)
+    {
+        _editingUserId = user.Id;
+        _editUserName = user.UserName ?? string.Empty;
+        _editEmail = user.Email ?? string.Empty;
+        _editDepartment = user.DepartmentName ?? string.Empty;
+        _editNewPassword = string.Empty;
+        _editErrorMessage = null;
+    }
+
+    private void CancelEdit()
+    {
+        _editingUserId = null;
+        _editErrorMessage = null;
+    }
+
+    private async Task SaveEditAsync()
+    {
+        _editErrorMessage = null;
+
+        if (_editingUserId is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_editUserName))
+        {
+            _editErrorMessage = "아이디는 비울 수 없습니다.";
+            return;
+        }
+
+        var user = await UserManager.FindByIdAsync(_editingUserId.Value.ToString());
+        if (user is null)
+        {
+            _editErrorMessage = "사용자를 찾을 수 없습니다.";
+            return;
+        }
+
+        if (!string.Equals(user.UserName, _editUserName.Trim(), StringComparison.Ordinal))
+        {
+            var renameResult = await UserManager.SetUserNameAsync(user, _editUserName.Trim());
+            if (!renameResult.Succeeded)
+            {
+                _editErrorMessage = string.Join(", ", renameResult.Errors.Select(e => e.Description));
+                return;
+            }
+        }
+
+        if (!string.Equals(user.Email, _editEmail.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            var emailResult = await UserManager.SetEmailAsync(user, _editEmail.Trim());
+            if (!emailResult.Succeeded)
+            {
+                _editErrorMessage = string.Join(", ", emailResult.Errors.Select(e => e.Description));
+                return;
+            }
+        }
+
+        user.DepartmentName = string.IsNullOrWhiteSpace(_editDepartment) ? null : _editDepartment.Trim();
+        var updateResult = await UserManager.UpdateAsync(user);
+        if (!updateResult.Succeeded)
+        {
+            _editErrorMessage = string.Join(", ", updateResult.Errors.Select(e => e.Description));
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_editNewPassword))
+        {
+            var token = await UserManager.GeneratePasswordResetTokenAsync(user);
+            var resetResult = await UserManager.ResetPasswordAsync(user, token, _editNewPassword);
+            if (!resetResult.Succeeded)
+            {
+                _editErrorMessage = string.Join(", ", resetResult.Errors.Select(e => e.Description));
+                return;
+            }
+        }
+
+        _editingUserId = null;
         await LoadAsync();
     }
 }
