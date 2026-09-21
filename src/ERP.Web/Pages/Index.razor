@@ -1,5 +1,211 @@
 @page "/"
 @attribute [Authorize]
+@using ERP.Core.Data
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Quality.Data
+@using ERP.Modules.Quality.Entities
+@using ERP.Modules.Production.Data
+@using ERP.Modules.Production.Entities
+@using ERP.Modules.Sales.Data
+@using ERP.Modules.Sales.Entities
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject IDbContextFactory<QualityDbContext> QualityFactory
+@inject IDbContextFactory<ProductionDbContext> ProductionFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
 
-<h1>ERP 대시보드</h1>
-<p>왼쪽 메뉴에서 역할에 허용된 화면으로 이동하세요.</p>
+<h1>경영분석 대시보드</h1>
+<p>구매·품질·생산·영업 4개 모듈의 현재 데이터를 집계한 현황판이다. 손익/자금 지표는 회계 모듈이 없어 아직 제공하지 않는다.</p>
+
+@if (_summary is null)
+{
+    <p>불러오는 중...</p>
+}
+else
+{
+    <h2>구매</h2>
+    <div class="kpi-grid">
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.PendingPurchaseRequestCount</div>
+            <div class="kpi-label">승인 대기 구매요청</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.OpenPurchaseOrderCount</div>
+            <div class="kpi-label">입고 대기 발주</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.MonthlyPurchaseAmount.ToString("N0")원</div>
+            <div class="kpi-label">이번달 발주 금액</div>
+        </div>
+    </div>
+
+    <h2>품질</h2>
+    <div class="kpi-grid">
+        <div class="kpi-tile @(_summary.OpenNonconformanceCount > 0 ? "kpi-warn" : "")">
+            <div class="kpi-value">@_summary.OpenNonconformanceCount</div>
+            <div class="kpi-label">미종결 부적합보고서</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.PendingInspectionCount</div>
+            <div class="kpi-label">검사 대기(수입+공정+출하)</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.OverallPassRate.ToString("P1")</div>
+            <div class="kpi-label">전체 검사 합격률</div>
+        </div>
+    </div>
+
+    <h2>생산</h2>
+    <div class="kpi-grid">
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.InProgressWorkOrderCount</div>
+            <div class="kpi-label">진행중 작업지시</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.MonthlyProductionAchievementRate.ToString("P1")</div>
+            <div class="kpi-label">이번달 계획 대비 생산달성률</div>
+        </div>
+    </div>
+
+    <h2>영업</h2>
+    <div class="kpi-grid">
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.MonthlyRevenue.ToString("N0")원</div>
+            <div class="kpi-label">이번달 매출</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.UninvoicedShipmentCount</div>
+            <div class="kpi-label">미청구 출고</div>
+        </div>
+        <div class="kpi-tile">
+            <div class="kpi-value">@_summary.PendingSalesOrderQuantity</div>
+            <div class="kpi-label">수주 미출고 잔량</div>
+        </div>
+    </div>
+}
+
+@code {
+    private DashboardSummary? _summary;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await using var erp = await ErpFactory.CreateDbContextAsync();
+        await using var purchaseDb = await PurchaseFactory.CreateDbContextAsync();
+        await using var qualityDb = await QualityFactory.CreateDbContextAsync();
+        await using var productionDb = await ProductionFactory.CreateDbContextAsync();
+        await using var salesDb = await SalesFactory.CreateDbContextAsync();
+
+        var today = DateOnly.FromDateTime(DateTime.Today);
+
+        _summary = new DashboardSummary
+        {
+            PendingPurchaseRequestCount = await purchaseDb.PurchaseRequests.CountAsync(r => r.Status == PurchaseRequestStatus.Draft),
+            OpenPurchaseOrderCount = await purchaseDb.PurchaseOrders.CountAsync(o => o.Status == PurchaseOrderStatus.Issued || o.Status == PurchaseOrderStatus.PartiallyReceived),
+            MonthlyPurchaseAmount = await SumMonthlyPurchaseAmountAsync(purchaseDb, today),
+
+            OpenNonconformanceCount = await qualityDb.NonconformanceReports.CountAsync(n => n.Status == NonconformanceStatus.Open),
+            PendingInspectionCount = await CountPendingInspectionsAsync(purchaseDb, productionDb, salesDb, qualityDb),
+            OverallPassRate = await ComputeOverallPassRateAsync(qualityDb),
+
+            InProgressWorkOrderCount = await productionDb.WorkOrders.CountAsync(w => w.Status != WorkOrderStatus.Completed),
+            MonthlyProductionAchievementRate = await ComputeMonthlyProductionAchievementRateAsync(productionDb, today),
+
+            MonthlyRevenue = await salesDb.SalesInvoices
+                .Where(i => i.InvoiceDate.Year == today.Year && i.InvoiceDate.Month == today.Month)
+                .SumAsync(i => (decimal?)i.Amount) ?? 0m,
+            UninvoicedShipmentCount = await CountUninvoicedShipmentsAsync(salesDb),
+            PendingSalesOrderQuantity = await SumPendingSalesOrderQuantityAsync(salesDb),
+        };
+    }
+
+    private static async Task<decimal> SumMonthlyPurchaseAmountAsync(PurchaseDbContext db, DateOnly today)
+    {
+        var orders = await db.PurchaseOrders
+            .Include(o => o.Lines)
+            .Where(o => o.Status != PurchaseOrderStatus.Draft && o.OrderDate.Year == today.Year && o.OrderDate.Month == today.Month)
+            .ToListAsync();
+
+        return orders.SelectMany(o => o.Lines).Sum(l => l.Quantity * l.UnitPrice);
+    }
+
+    private static async Task<int> CountPendingInspectionsAsync(PurchaseDbContext purchaseDb, ProductionDbContext productionDb, SalesDbContext salesDb, QualityDbContext qualityDb)
+    {
+        var inspectedGrnLineIds = (await qualityDb.InboundInspections.Select(i => i.GoodsReceiptLineId).ToListAsync()).ToHashSet();
+        var pendingGrnLines = await purchaseDb.GoodsReceipts
+            .Where(g => g.Status == GoodsReceiptStatus.Confirmed)
+            .SelectMany(g => g.Lines)
+            .CountAsync(l => !inspectedGrnLineIds.Contains(l.Id));
+
+        var inspectedResultIds = (await qualityDb.ProcessInspections.Select(i => i.ProductionResultId).ToListAsync()).ToHashSet();
+        var pendingResults = await productionDb.ProductionResults
+            .CountAsync(r => r.Status == ProductionResultStatus.Draft && !inspectedResultIds.Contains(r.Id));
+
+        var inspectedShipmentLineIds = (await qualityDb.OutgoingInspections.Select(i => i.ShipmentLineId).ToListAsync()).ToHashSet();
+        var pendingShipmentLines = await salesDb.Shipments
+            .Where(s => s.Status == ShipmentStatus.Confirmed)
+            .SelectMany(s => s.Lines)
+            .CountAsync(l => !inspectedShipmentLineIds.Contains(l.Id));
+
+        return pendingGrnLines + pendingResults + pendingShipmentLines;
+    }
+
+    private static async Task<decimal> ComputeOverallPassRateAsync(QualityDbContext db)
+    {
+        var inboundTotals = await db.InboundInspections.Select(i => new { i.PassedQuantity, i.InspectedQuantity }).ToListAsync();
+        var processTotals = await db.ProcessInspections.Select(i => new { i.PassedQuantity, i.InspectedQuantity }).ToListAsync();
+        var outgoingTotals = await db.OutgoingInspections.Select(i => new { i.PassedQuantity, i.InspectedQuantity }).ToListAsync();
+
+        var passed = inboundTotals.Sum(i => i.PassedQuantity) + processTotals.Sum(i => i.PassedQuantity) + outgoingTotals.Sum(i => i.PassedQuantity);
+        var inspected = inboundTotals.Sum(i => i.InspectedQuantity) + processTotals.Sum(i => i.InspectedQuantity) + outgoingTotals.Sum(i => i.InspectedQuantity);
+
+        return inspected == 0 ? 0m : passed / inspected;
+    }
+
+    private static async Task<decimal> ComputeMonthlyProductionAchievementRateAsync(ProductionDbContext db, DateOnly today)
+    {
+        var orders = await db.WorkOrders
+            .Where(w => w.PlannedStartDate.Year == today.Year && w.PlannedStartDate.Month == today.Month)
+            .ToListAsync();
+
+        var planned = orders.Sum(w => w.PlannedQuantity);
+        var completed = orders.Sum(w => w.CompletedQuantity);
+
+        return planned == 0 ? 0m : completed / planned;
+    }
+
+    private static async Task<int> CountUninvoicedShipmentsAsync(SalesDbContext db)
+    {
+        var invoicedShipmentIds = (await db.SalesInvoices.Select(i => i.ShipmentId).ToListAsync()).ToHashSet();
+        return await db.Shipments.CountAsync(s => !invoicedShipmentIds.Contains(s.Id));
+    }
+
+    private static async Task<decimal> SumPendingSalesOrderQuantityAsync(SalesDbContext db)
+    {
+        var lines = await db.SalesOrders
+            .Where(o => o.Status == SalesOrderStatus.Confirmed || o.Status == SalesOrderStatus.PartiallyShipped)
+            .SelectMany(o => o.Lines)
+            .ToListAsync();
+
+        return lines.Sum(l => l.Quantity - l.ShippedQuantity);
+    }
+
+    private class DashboardSummary
+    {
+        public int PendingPurchaseRequestCount { get; set; }
+        public int OpenPurchaseOrderCount { get; set; }
+        public decimal MonthlyPurchaseAmount { get; set; }
+
+        public int OpenNonconformanceCount { get; set; }
+        public int PendingInspectionCount { get; set; }
+        public decimal OverallPassRate { get; set; }
+
+        public int InProgressWorkOrderCount { get; set; }
+        public decimal MonthlyProductionAchievementRate { get; set; }
+
+        public decimal MonthlyRevenue { get; set; }
+        public int UninvoicedShipmentCount { get; set; }
+        public decimal PendingSalesOrderQuantity { get; set; }
+    }
+}
