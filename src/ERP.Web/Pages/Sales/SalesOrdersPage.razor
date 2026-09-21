@@ -12,7 +12,7 @@
 @inject SalesService SalesService
 
 <h1>수주</h1>
-<p>이번 단계(Phase 4 MVP)에서는 견적 없이 수주를 바로 등록한다 (견적은 로드맵상 이번 단계 범위 밖).</p>
+<p>수락된 견적을 선택하면 라인을 그대로 가져온다. 선택하지 않으면 견적 없이 바로 등록한다.</p>
 
 <table class="grid">
     <thead>
@@ -61,6 +61,16 @@
     </label>
     <label>수주일 <input type="date" @bind="_orderDate" /></label>
 
+    <label>원본 견적(선택)
+        <select @bind="_sourceQuoteId" @bind:after="LoadFromQuoteAsync">
+            <option value="">직접 입력</option>
+            @foreach (var quote in _acceptedQuotes)
+            {
+                <option value="@quote.Id">@quote.Code (@CustomerName(quote.CustomerPartyId))</option>
+            }
+        </select>
+    </label>
+
     <table class="grid">
         <thead>
             <tr>
@@ -107,11 +117,13 @@
 
     private List<Party> _customers = new();
     private List<Item> _items = new();
+    private List<Quote> _acceptedQuotes = new();
     private Dictionary<Guid, string> _partyNames = new();
     private List<SalesOrder>? _orders;
 
     private Guid _customerId;
     private DateTime _orderDate = DateTime.Today;
+    private Guid _sourceQuoteId;
     private List<LineDraft> _lines = new() { new LineDraft() };
     private string? _errorMessage;
 
@@ -127,6 +139,12 @@
         _partyNames = _customers.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
 
         _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+
+        _acceptedQuotes = await _db.Quotes
+            .Include(q => q.Lines)
+            .Where(q => q.Status == QuoteStatus.Accepted)
+            .OrderByDescending(q => q.QuoteDate)
+            .ToListAsync();
 
         await LoadOrdersAsync();
     }
@@ -146,6 +164,22 @@
     }
 
     private string CustomerName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+
+    private Task LoadFromQuoteAsync()
+    {
+        if (_sourceQuoteId == Guid.Empty)
+        {
+            return Task.CompletedTask;
+        }
+
+        var quote = _acceptedQuotes.First(q => q.Id == _sourceQuoteId);
+        _customerId = quote.CustomerPartyId;
+        _lines = quote.Lines
+            .Select(l => new LineDraft { ItemId = l.ItemId, Quantity = l.Quantity, UnitPrice = l.UnitPrice, SourceQuoteLineId = l.Id })
+            .ToList();
+
+        return Task.CompletedTask;
+    }
 
     private void AddLine() => _lines.Add(new LineDraft());
 
@@ -170,11 +204,13 @@
             _db!,
             _customerId,
             DateOnly.FromDateTime(_orderDate),
-            validLines.Select(l => (l.ItemId, l.Quantity, l.UnitPrice)),
+            _sourceQuoteId == Guid.Empty ? null : _sourceQuoteId,
+            validLines.Select(l => (l.ItemId, l.Quantity, l.UnitPrice, l.SourceQuoteLineId)),
             null);
 
         _customerId = Guid.Empty;
         _orderDate = DateTime.Today;
+        _sourceQuoteId = Guid.Empty;
         _lines = new List<LineDraft> { new LineDraft() };
 
         await LoadOrdersAsync();
@@ -201,5 +237,6 @@
         public Guid ItemId { get; set; }
         public decimal Quantity { get; set; } = 1;
         public decimal UnitPrice { get; set; }
+        public Guid? SourceQuoteLineId { get; set; }
     }
 }

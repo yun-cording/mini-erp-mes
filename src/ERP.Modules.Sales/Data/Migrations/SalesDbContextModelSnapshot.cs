@@ -22,6 +22,64 @@ namespace ERP.Modules.Sales.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("ERP.Modules.Sales.Entities.Quote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("CustomerPartyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("QuoteDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer");
+
+                    b.Property<DateOnly>("ValidUntilDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("Quotes");
+                });
+
+            modelBuilder.Entity("ERP.Modules.Sales.Entities.QuoteLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Quantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("QuoteId");
+
+                    b.ToTable("QuoteLines");
+                });
+
             modelBuilder.Entity("ERP.Modules.Sales.Entities.SalesInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -74,6 +132,9 @@ namespace ERP.Modules.Sales.Data.Migrations
                     b.Property<DateOnly>("OrderDate")
                         .HasColumnType("date");
 
+                    b.Property<Guid?>("SourceQuoteId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Status")
                         .HasColumnType("integer");
 
@@ -102,6 +163,9 @@ namespace ERP.Modules.Sales.Data.Migrations
 
                     b.Property<decimal>("ShippedQuantity")
                         .HasColumnType("numeric(18,4)");
+
+                    b.Property<Guid?>("SourceQuoteLineId")
+                        .HasColumnType("uuid");
 
                     b.Property<decimal>("UnitPrice")
                         .HasColumnType("numeric(18,4)");
@@ -171,6 +235,15 @@ namespace ERP.Modules.Sales.Data.Migrations
                     b.ToTable("ShipmentLines");
                 });
 
+            modelBuilder.Entity("ERP.Modules.Sales.Entities.QuoteLine", b =>
+                {
+                    b.HasOne("ERP.Modules.Sales.Entities.Quote", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ERP.Modules.Sales.Entities.SalesOrderLine", b =>
                 {
                     b.HasOne("ERP.Modules.Sales.Entities.SalesOrder", null)
@@ -187,6 +260,11 @@ namespace ERP.Modules.Sales.Data.Migrations
                         .HasForeignKey("ShipmentId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ERP.Modules.Sales.Entities.Quote", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("ERP.Modules.Sales.Entities.SalesOrder", b =>

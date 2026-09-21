@@ -16,6 +16,7 @@ public class SalesService
 
         var countToday = prefix switch
         {
+            "QT" => await db.Quotes.CountAsync(q => q.Code.StartsWith(likePrefix), ct),
             "SO" => await db.SalesOrders.CountAsync(o => o.Code.StartsWith(likePrefix), ct),
             "SH" => await db.Shipments.CountAsync(s => s.Code.StartsWith(likePrefix), ct),
             "SI" => await db.SalesInvoices.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
@@ -25,11 +26,70 @@ public class SalesService
         return $"{likePrefix}{countToday + 1:000}";
     }
 
+    public async Task<Quote> CreateQuoteAsync(
+        SalesDbContext db,
+        Guid customerPartyId,
+        DateOnly quoteDate,
+        DateOnly validUntilDate,
+        IEnumerable<(Guid ItemId, decimal Quantity, decimal UnitPrice)> lines,
+        string? note,
+        CancellationToken ct = default)
+    {
+        var quote = new Quote
+        {
+            Id = Guid.NewGuid(),
+            Code = await GenerateCodeAsync(db, "QT", ct),
+            CustomerPartyId = customerPartyId,
+            QuoteDate = quoteDate,
+            ValidUntilDate = validUntilDate,
+            Status = QuoteStatus.Draft,
+            Note = note,
+        };
+
+        foreach (var (itemId, quantity, unitPrice) in lines)
+        {
+            quote.Lines.Add(new QuoteLine
+            {
+                Id = Guid.NewGuid(),
+                QuoteId = quote.Id,
+                ItemId = itemId,
+                Quantity = quantity,
+                UnitPrice = unitPrice,
+            });
+        }
+
+        db.Quotes.Add(quote);
+        await db.SaveChangesAsync(ct);
+        return quote;
+    }
+
+    public async Task SetQuoteStatusAsync(SalesDbContext db, Guid quoteId, QuoteStatus newStatus, CancellationToken ct = default)
+    {
+        var quote = await db.Quotes.FirstAsync(q => q.Id == quoteId, ct);
+
+        var allowed = (quote.Status, newStatus) switch
+        {
+            (QuoteStatus.Draft, QuoteStatus.Sent) => true,
+            (QuoteStatus.Sent, QuoteStatus.Accepted) => true,
+            (QuoteStatus.Sent, QuoteStatus.Rejected) => true,
+            _ => false,
+        };
+
+        if (!allowed)
+        {
+            throw new InvalidOperationException($"{quote.Status} 상태에서는 {newStatus}(으)로 바꿀 수 없습니다.");
+        }
+
+        quote.Status = newStatus;
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task<SalesOrder> CreateSalesOrderAsync(
         SalesDbContext db,
         Guid customerPartyId,
         DateOnly orderDate,
-        IEnumerable<(Guid ItemId, decimal Quantity, decimal UnitPrice)> lines,
+        Guid? sourceQuoteId,
+        IEnumerable<(Guid ItemId, decimal Quantity, decimal UnitPrice, Guid? SourceQuoteLineId)> lines,
         string? note,
         CancellationToken ct = default)
     {
@@ -40,16 +100,18 @@ public class SalesService
             CustomerPartyId = customerPartyId,
             OrderDate = orderDate,
             Status = SalesOrderStatus.Draft,
+            SourceQuoteId = sourceQuoteId,
             Note = note,
         };
 
-        foreach (var (itemId, quantity, unitPrice) in lines)
+        foreach (var (itemId, quantity, unitPrice, sourceQuoteLineId) in lines)
         {
             order.Lines.Add(new SalesOrderLine
             {
                 Id = Guid.NewGuid(),
                 SalesOrderId = order.Id,
                 ItemId = itemId,
+                SourceQuoteLineId = sourceQuoteLineId,
                 Quantity = quantity,
                 UnitPrice = unitPrice,
             });

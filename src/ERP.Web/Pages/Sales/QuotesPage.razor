@@ -1,0 +1,214 @@
+@page "/sales/quotes"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Sales.Data
+@using ERP.Modules.Sales.Entities
+@using ERP.Modules.Sales.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
+@inject SalesService SalesService
+
+<h1>견적</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>견적번호</th>
+            <th>고객사</th>
+            <th>견적일</th>
+            <th>유효기한</th>
+            <th>상태</th>
+            <th>라인수</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_quotes is not null)
+        {
+            @foreach (var q in _quotes)
+            {
+                <tr>
+                    <td>@q.Code</td>
+                    <td>@CustomerName(q.CustomerPartyId)</td>
+                    <td>@q.QuoteDate</td>
+                    <td>@q.ValidUntilDate</td>
+                    <td>@StatusLabel(q.Status)</td>
+                    <td>@q.Lines.Count</td>
+                    <td>
+                        @if (q.Status == QuoteStatus.Draft)
+                        {
+                            <button @onclick="() => ChangeStatusAsync(q.Id, QuoteStatus.Sent)">발송</button>
+                        }
+                        @if (q.Status == QuoteStatus.Sent)
+                        {
+                            <button @onclick="() => ChangeStatusAsync(q.Id, QuoteStatus.Accepted)">수락</button>
+                            <button @onclick="() => ChangeStatusAsync(q.Id, QuoteStatus.Rejected)">거절</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 견적</h2>
+<div class="form-block">
+    <label>고객사
+        <select @bind="_customerId">
+            <option value="">선택</option>
+            @foreach (var customer in _customers)
+            {
+                <option value="@customer.Id">@customer.Code - @customer.Name</option>
+            }
+        </select>
+    </label>
+    <label>견적일 <input type="date" @bind="_quoteDate" /></label>
+    <label>유효기한 <input type="date" @bind="_validUntilDate" /></label>
+
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>품목</th>
+                <th>수량</th>
+                <th>단가</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < _lines.Count; i++)
+            {
+                var index = i;
+                <tr>
+                    <td>
+                        <select @bind="_lines[index].ItemId">
+                            <option value="">선택</option>
+                            @foreach (var item in _items)
+                            {
+                                <option value="@item.Id">@item.Code - @item.Name</option>
+                            }
+                        </select>
+                    </td>
+                    <td><input type="number" step="1" @bind="_lines[index].Quantity" /></td>
+                    <td><input type="number" step="0.01" @bind="_lines[index].UnitPrice" /></td>
+                    <td><button @onclick="() => _lines.RemoveAt(index)">삭제</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button @onclick="AddLine">라인 추가</button>
+    <button @onclick="SaveQuoteAsync">견적 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private SalesDbContext? _db;
+
+    private List<Party> _customers = new();
+    private List<Item> _items = new();
+    private Dictionary<Guid, string> _partyNames = new();
+    private List<Quote>? _quotes;
+
+    private Guid _customerId;
+    private DateTime _quoteDate = DateTime.Today;
+    private DateTime _validUntilDate = DateTime.Today.AddDays(30);
+    private List<LineDraft> _lines = new() { new LineDraft() };
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await SalesFactory.CreateDbContextAsync();
+
+        _customers = await _erp.Parties
+            .Where(p => p.IsActive && (p.Type == PartyType.Customer || p.Type == PartyType.Both))
+            .OrderBy(p => p.Code)
+            .ToListAsync();
+        _partyNames = _customers.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
+
+        _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+
+        await LoadQuotesAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadQuotesAsync()
+    {
+        _quotes = await _db!.Quotes
+            .Include(q => q.Lines)
+            .OrderByDescending(q => q.QuoteDate)
+            .ToListAsync();
+    }
+
+    private string CustomerName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+
+    private void AddLine() => _lines.Add(new LineDraft());
+
+    private async Task SaveQuoteAsync()
+    {
+        _errorMessage = null;
+
+        if (_customerId == Guid.Empty)
+        {
+            _errorMessage = "고객사를 선택하세요.";
+            return;
+        }
+
+        var validLines = _lines.Where(l => l.ItemId != Guid.Empty && l.Quantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "최소 한 개 이상의 유효한 라인이 필요합니다.";
+            return;
+        }
+
+        await SalesService.CreateQuoteAsync(
+            _db!,
+            _customerId,
+            DateOnly.FromDateTime(_quoteDate),
+            DateOnly.FromDateTime(_validUntilDate),
+            validLines.Select(l => (l.ItemId, l.Quantity, l.UnitPrice)),
+            null);
+
+        _customerId = Guid.Empty;
+        _quoteDate = DateTime.Today;
+        _validUntilDate = DateTime.Today.AddDays(30);
+        _lines = new List<LineDraft> { new LineDraft() };
+
+        await LoadQuotesAsync();
+    }
+
+    private async Task ChangeStatusAsync(Guid id, QuoteStatus newStatus)
+    {
+        await SalesService.SetQuoteStatusAsync(_db!, id, newStatus);
+        await LoadQuotesAsync();
+    }
+
+    private static string StatusLabel(QuoteStatus status) => status switch
+    {
+        QuoteStatus.Draft => "초안",
+        QuoteStatus.Sent => "발송됨",
+        QuoteStatus.Accepted => "수락됨",
+        QuoteStatus.Rejected => "거절됨",
+        _ => status.ToString(),
+    };
+
+    private class LineDraft
+    {
+        public Guid ItemId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+    }
+}

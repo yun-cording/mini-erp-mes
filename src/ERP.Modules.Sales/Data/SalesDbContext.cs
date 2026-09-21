@@ -11,6 +11,8 @@ public class SalesDbContext : DbContext
     {
     }
 
+    public DbSet<Quote> Quotes => Set<Quote>();
+    public DbSet<QuoteLine> QuoteLines => Set<QuoteLine>();
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
     public DbSet<SalesOrderLine> SalesOrderLines => Set<SalesOrderLine>();
     public DbSet<Shipment> Shipments => Set<Shipment>();
@@ -20,6 +22,14 @@ public class SalesDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
+
+        builder.Entity<Quote>()
+            .HasIndex(q => q.Code).IsUnique();
+        builder.Entity<Quote>()
+            .HasMany(q => q.Lines)
+            .WithOne()
+            .HasForeignKey(l => l.QuoteId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         builder.Entity<SalesOrder>()
             .HasIndex(o => o.Code).IsUnique();
