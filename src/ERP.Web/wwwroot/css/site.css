@@ -74,6 +74,11 @@ main {
     padding: 24px;
 }
 
+.content .error {
+    color: #c0392b;
+    font-weight: 600;
+}
+
 .login-box {
     max-width: 320px;
     margin: 80px auto;

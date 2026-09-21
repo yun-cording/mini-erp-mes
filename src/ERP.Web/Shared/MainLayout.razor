@@ -1,4 +1,11 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@using ERP.Core.Data
+@using ERP.Core.Services
+@using Microsoft.EntityFrameworkCore
+@inject NavigationManager Navigation
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject MenuAccessService MenuAccessService
 
 <div class="page">
     <div class="sidebar">
@@ -16,7 +23,82 @@
         </div>
 
         <article class="content">
-            @Body
+            @if (_accessGranted is null)
+            {
+                <p>권한 확인 중...</p>
+            }
+            else if (_accessGranted == false)
+            {
+                <p class="error">이 화면에 대한 접근 권한이 없습니다.</p>
+            }
+            else
+            {
+                @Body
+            }
         </article>
     </main>
 </div>
+
+@code {
+    // 화면 단위 서버측 권한 재검사의 단일 진입점.
+    // 왼쪽 메뉴(NavMenu)는 권한 없는 메뉴를 안 보이게만 할 뿐이라 URL을 직접 입력하면 우회할 수 있다.
+    // 모든 라우팅된 페이지는 이 레이아웃을 거치므로, 실제 화면(@Body)을 렌더링하기 직전에
+    // MenuAccessService로 같은 RBAC 매트릭스를 다시 검사한다.
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private bool? _accessGranted;
+    private string? _lastCheckedPath;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Navigation.LocationChanged += OnLocationChanged;
+        await CheckAccessAsync();
+    }
+
+    private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
+    {
+        await InvokeAsync(async () =>
+        {
+            await CheckAccessAsync();
+            StateHasChanged();
+        });
+    }
+
+    private async Task CheckAccessAsync()
+    {
+        var path = GetCurrentPath();
+        if (path == _lastCheckedPath)
+        {
+            return;
+        }
+
+        if (AuthStateTask is null)
+        {
+            _accessGranted = false;
+            return;
+        }
+
+        var authState = await AuthStateTask;
+        if (authState.User.Identity?.IsAuthenticated != true)
+        {
+            _accessGranted = false;
+            return;
+        }
+
+        await using var db = await ErpFactory.CreateDbContextAsync();
+        _accessGranted = await MenuAccessService.HasAccessAsync(db, authState.User, path);
+        _lastCheckedPath = path;
+    }
+
+    private string GetCurrentPath()
+    {
+        var relative = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0];
+        return "/" + relative;
+    }
+
+    public void Dispose()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+    }
+}

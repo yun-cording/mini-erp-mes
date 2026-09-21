@@ -1,5 +1,6 @@
 using ERP.Core.Data;
 using ERP.Core.Entities.Security;
+using ERP.Core.Services;
 using ERP.Modules.Purchase.Data;
 using ERP.Modules.Purchase.Services;
 using ERP.Modules.Quality.Data;
@@ -25,6 +26,10 @@ builder.Services.AddDbContextFactory<ErpDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddDbContext<ErpDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+
+// 화면 단위 서버측 권한 재검사 (MainLayout에서 사용). RBAC 매트릭스는 Menu/Role/RoleMenuPermission
+// (ErpDbContext 소유)만 보므로 모듈 DbContext와 무관하게 여기 한 번만 등록하면 된다.
+builder.Services.AddScoped<MenuAccessService>();
 
 builder.Services.AddDbContextFactory<PurchaseDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
