@@ -1,0 +1,287 @@
+@page "/quality/inbound-inspection"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Quality.Data
+@using ERP.Modules.Quality.Entities
+@using ERP.Modules.Quality.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject IDbContextFactory<QualityDbContext> QualityFactory
+@inject QualityService QualityService
+
+<h1>수입검사</h1>
+<p>구매 입고(확정) 중 아직 검사 등록이 안 된 라인을 검사한다. 불합격수량이 있으면 부적합보고서가 자동 생성된다.</p>
+
+<h2>검사대기</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>입고번호</th>
+            <th>품목</th>
+            <th>입고수량</th>
+            <th>검사기준</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_pendingLines is not null)
+        {
+            @if (_pendingLines.Count == 0)
+            {
+                <tr><td colspan="5">검사 대기 중인 입고가 없습니다.</td></tr>
+            }
+            @foreach (var line in _pendingLines)
+            {
+                <tr>
+                    <td>@line.GoodsReceiptCode</td>
+                    <td>@line.ItemName</td>
+                    <td>@line.ReceivedQuantity</td>
+                    <td>@(line.StandardSummary ?? "(기준 없음)")</td>
+                    <td><button @onclick="() => SelectLine(line)">검사등록</button></td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@if (_selected is not null)
+{
+    <h2>검사 등록: @_selected.ItemName (@_selected.GoodsReceiptCode)</h2>
+    <div class="form-block">
+        <label>검사원 <input @bind="_inspectorName" /></label>
+        <label>합격수량 <input type="number" step="1" @bind="_passedQuantity" /></label>
+        <label>불합격수량 <input type="number" step="1" @bind="_failedQuantity" /></label>
+        <label>비고 <input @bind="_note" /></label>
+
+        <button @onclick="SubmitInspectionAsync">검사 결과 등록</button>
+        <button @onclick="() => _selected = null">취소</button>
+
+        @if (_errorMessage is not null)
+        {
+            <p class="error">@_errorMessage</p>
+        }
+    </div>
+}
+
+<h2>검사 이력</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>검사번호</th>
+            <th>품목</th>
+            <th>검사일</th>
+            <th>합격/불합격</th>
+            <th>결과</th>
+            <th>검사원</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_inspections is not null)
+        {
+            @foreach (var i in _inspections)
+            {
+                <tr>
+                    <td>@i.Code</td>
+                    <td>@ItemName(i.ItemId)</td>
+                    <td>@i.InspectionDate</td>
+                    <td>@i.PassedQuantity / @i.FailedQuantity</td>
+                    <td>@ResultLabel(i.Result)</td>
+                    <td>@i.InspectorName</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>부적합보고서(NCR)</h2>
+<table class="grid">
+    <thead>
+        <tr>
+            <th>보고서번호</th>
+            <th>품목</th>
+            <th>수량</th>
+            <th>등록일</th>
+            <th>상태</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_ncrs is not null)
+        {
+            @foreach (var n in _ncrs)
+            {
+                <tr>
+                    <td>@n.Code</td>
+                    <td>@ItemName(n.ItemId)</td>
+                    <td>@n.Quantity</td>
+                    <td>@n.ReportedDate</td>
+                    <td>@(n.Status == NonconformanceStatus.Open ? "미종결" : "종결")</td>
+                    <td>
+                        @if (n.Status == NonconformanceStatus.Open)
+                        {
+                            <button @onclick="() => CloseNcrAsync(n.Id)">종결</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+@code {
+    private ErpDbContext? _erp;
+    private PurchaseDbContext? _purchaseDb;
+    private QualityDbContext? _qualityDb;
+
+    private Dictionary<Guid, Item> _itemsById = new();
+    private Dictionary<Guid, InspectionStandard> _incomingStandardByItemId = new();
+
+    private List<PendingLine>? _pendingLines;
+    private List<InboundInspection>? _inspections;
+    private List<NonconformanceReport>? _ncrs;
+
+    private PendingLine? _selected;
+    private string _inspectorName = string.Empty;
+    private decimal _passedQuantity;
+    private decimal _failedQuantity;
+    private string? _note;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _purchaseDb = await PurchaseFactory.CreateDbContextAsync();
+        _qualityDb = await QualityFactory.CreateDbContextAsync();
+
+        _itemsById = await _erp.Items.ToDictionaryAsync(i => i.Id);
+        _incomingStandardByItemId = await _erp.InspectionStandards
+            .Where(s => s.Type == InspectionType.Incoming)
+            .ToDictionaryAsync(s => s.ItemId);
+
+        await LoadAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_purchaseDb is not null) await _purchaseDb.DisposeAsync();
+        if (_qualityDb is not null) await _qualityDb.DisposeAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var confirmedReceipts = await _purchaseDb!.GoodsReceipts
+            .Include(g => g.Lines)
+            .Where(g => g.Status == GoodsReceiptStatus.Confirmed)
+            .ToListAsync();
+
+        var inspectedLineIds = (await _qualityDb!.InboundInspections
+            .Select(i => i.GoodsReceiptLineId)
+            .ToListAsync())
+            .ToHashSet();
+
+        _pendingLines = confirmedReceipts
+            .SelectMany(g => g.Lines.Select(l => new PendingLine
+            {
+                GoodsReceiptId = g.Id,
+                GoodsReceiptCode = g.Code,
+                GoodsReceiptLineId = l.Id,
+                ItemId = l.ItemId,
+                ItemName = ItemName(l.ItemId),
+                ReceivedQuantity = l.Quantity,
+                InspectionStandardId = _incomingStandardByItemId.TryGetValue(l.ItemId, out var std) ? std.Id : null,
+                StandardSummary = _incomingStandardByItemId.TryGetValue(l.ItemId, out var std2)
+                    ? $"{std2.InspectionItem}" + (std2.LowerLimit is not null || std2.UpperLimit is not null ? $" ({std2.LowerLimit}~{std2.UpperLimit})" : string.Empty)
+                    : null,
+            }))
+            .Where(l => !inspectedLineIds.Contains(l.GoodsReceiptLineId))
+            .ToList();
+
+        _inspections = await _qualityDb.InboundInspections
+            .OrderByDescending(i => i.InspectionDate)
+            .ToListAsync();
+
+        _ncrs = await _qualityDb.NonconformanceReports
+            .OrderByDescending(n => n.ReportedDate)
+            .ToListAsync();
+    }
+
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+
+    private void SelectLine(PendingLine line)
+    {
+        _selected = line;
+        _inspectorName = string.Empty;
+        _passedQuantity = line.ReceivedQuantity;
+        _failedQuantity = 0;
+        _note = null;
+        _errorMessage = null;
+    }
+
+    private async Task SubmitInspectionAsync()
+    {
+        _errorMessage = null;
+
+        if (_selected is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_inspectorName))
+        {
+            _errorMessage = "검사원을 입력하세요.";
+            return;
+        }
+
+        if (_passedQuantity + _failedQuantity != _selected.ReceivedQuantity)
+        {
+            _errorMessage = $"합격+불합격 수량의 합이 입고수량({_selected.ReceivedQuantity})과 같아야 합니다.";
+            return;
+        }
+
+        await QualityService.RegisterInboundInspectionAsync(
+            _qualityDb!,
+            _selected.GoodsReceiptId,
+            _selected.GoodsReceiptLineId,
+            _selected.ItemId,
+            _selected.InspectionStandardId,
+            _inspectorName,
+            _passedQuantity,
+            _failedQuantity,
+            _note);
+
+        _selected = null;
+        await LoadAsync();
+    }
+
+    private async Task CloseNcrAsync(Guid id)
+    {
+        await QualityService.CloseNonconformanceAsync(_qualityDb!, id, "확인 후 종결");
+        await LoadAsync();
+    }
+
+    private static string ResultLabel(InboundInspectionResult result) => result switch
+    {
+        InboundInspectionResult.Passed => "합격",
+        InboundInspectionResult.Failed => "불합격",
+        InboundInspectionResult.PartiallyPassed => "부분합격",
+        _ => result.ToString(),
+    };
+
+    private class PendingLine
+    {
+        public Guid GoodsReceiptId { get; set; }
+        public string GoodsReceiptCode { get; set; } = default!;
+        public Guid GoodsReceiptLineId { get; set; }
+        public Guid ItemId { get; set; }
+        public string ItemName { get; set; } = default!;
+        public decimal ReceivedQuantity { get; set; }
+        public Guid? InspectionStandardId { get; set; }
+        public string? StandardSummary { get; set; }
+    }
+}
