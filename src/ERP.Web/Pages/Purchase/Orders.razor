@@ -1,0 +1,259 @@
+@page "/purchase/orders"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Purchase.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject PurchaseService PurchaseService
+
+<h1>발주</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>발주번호</th>
+            <th>공급사</th>
+            <th>발주일</th>
+            <th>상태</th>
+            <th>라인수</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_orders is not null)
+        {
+            @foreach (var o in _orders)
+            {
+                <tr>
+                    <td>@o.Code</td>
+                    <td>@SupplierName(o.SupplierPartyId)</td>
+                    <td>@o.OrderDate</td>
+                    <td>@StatusLabel(o.Status)</td>
+                    <td>@o.Lines.Count</td>
+                    <td>
+                        @if (o.Status == PurchaseOrderStatus.Draft)
+                        {
+                            <button @onclick="() => IssueAsync(o.Id)">발행</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 발주</h2>
+
+<div class="form-block">
+    <label>공급사
+        <select @bind="_supplierId">
+            <option value="">선택</option>
+            @foreach (var supplier in _suppliers)
+            {
+                <option value="@supplier.Id">@supplier.Code - @supplier.Name</option>
+            }
+        </select>
+    </label>
+    <label>발주일 <input type="date" @bind="_orderDate" /></label>
+
+    <label>원본 구매요청(선택)
+        <select @bind="_sourceRequestId" @bind:after="LoadFromRequestAsync">
+            <option value="">직접 입력</option>
+            @foreach (var request in _approvedRequests)
+            {
+                <option value="@request.Id">@request.Code (@request.RequestedBy)</option>
+            }
+        </select>
+    </label>
+
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>품목</th>
+                <th>수량</th>
+                <th>단가</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < _lines.Count; i++)
+            {
+                var index = i;
+                <tr>
+                    <td>
+                        <select @bind="_lines[index].ItemId">
+                            <option value="">선택</option>
+                            @foreach (var item in _items)
+                            {
+                                <option value="@item.Id">@item.Code - @item.Name</option>
+                            }
+                        </select>
+                    </td>
+                    <td><input type="number" step="1" @bind="_lines[index].Quantity" /></td>
+                    <td><input type="number" step="0.01" @bind="_lines[index].UnitPrice" /></td>
+                    <td><button @onclick="() => _lines.RemoveAt(index)">삭제</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button @onclick="AddLine">라인 추가</button>
+    <button @onclick="SaveOrderAsync">발주 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private PurchaseDbContext? _db;
+
+    private List<PurchaseOrder>? _orders;
+    private List<Party> _suppliers = new();
+    private List<Item> _items = new();
+    private List<PurchaseRequest> _approvedRequests = new();
+    private Dictionary<Guid, string> _partyNames = new();
+
+    private Guid _supplierId;
+    private DateTime _orderDate = DateTime.Today;
+    private Guid _sourceRequestId;
+    private List<LineDraft> _lines = new() { new LineDraft() };
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await PurchaseFactory.CreateDbContextAsync();
+
+        _suppliers = await _erp.Parties
+            .Where(p => p.IsActive && (p.Type == PartyType.Supplier || p.Type == PartyType.Both))
+            .OrderBy(p => p.Code)
+            .ToListAsync();
+        _partyNames = _suppliers.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
+
+        _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+
+        _approvedRequests = await _db.PurchaseRequests
+            .Include(r => r.Lines)
+            .Where(r => r.Status == PurchaseRequestStatus.Approved)
+            .OrderByDescending(r => r.RequestDate)
+            .ToListAsync();
+
+        await LoadOrdersAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadOrdersAsync()
+    {
+        _orders = await _db!.PurchaseOrders
+            .Include(o => o.Lines)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+    }
+
+    private string SupplierName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+
+    private Task LoadFromRequestAsync()
+    {
+        if (_sourceRequestId == Guid.Empty)
+        {
+            return Task.CompletedTask;
+        }
+
+        var request = _approvedRequests.First(r => r.Id == _sourceRequestId);
+        _lines = request.Lines
+            .Select(l => new LineDraft { ItemId = l.ItemId, Quantity = l.Quantity, SourceRequestLineId = l.Id })
+            .ToList();
+
+        return Task.CompletedTask;
+    }
+
+    private void AddLine() => _lines.Add(new LineDraft());
+
+    private async Task SaveOrderAsync()
+    {
+        _errorMessage = null;
+
+        if (_supplierId == Guid.Empty)
+        {
+            _errorMessage = "공급사를 선택하세요.";
+            return;
+        }
+
+        var validLines = _lines.Where(l => l.ItemId != Guid.Empty && l.Quantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "최소 한 개 이상의 유효한 라인이 필요합니다.";
+            return;
+        }
+
+        var order = new PurchaseOrder
+        {
+            Id = Guid.NewGuid(),
+            Code = await PurchaseService.GenerateCodeAsync(_db!, "PO"),
+            SupplierPartyId = _supplierId,
+            OrderDate = DateOnly.FromDateTime(_orderDate),
+            Status = PurchaseOrderStatus.Draft,
+            SourcePurchaseRequestId = _sourceRequestId == Guid.Empty ? null : _sourceRequestId,
+        };
+
+        foreach (var line in validLines)
+        {
+            order.Lines.Add(new PurchaseOrderLine
+            {
+                Id = Guid.NewGuid(),
+                PurchaseOrderId = order.Id,
+                ItemId = line.ItemId,
+                SourcePurchaseRequestLineId = line.SourceRequestLineId,
+                Quantity = line.Quantity,
+                UnitPrice = line.UnitPrice,
+            });
+        }
+
+        _db!.PurchaseOrders.Add(order);
+        await _db.SaveChangesAsync();
+
+        _supplierId = Guid.Empty;
+        _orderDate = DateTime.Today;
+        _sourceRequestId = Guid.Empty;
+        _lines = new List<LineDraft> { new LineDraft() };
+
+        await LoadOrdersAsync();
+    }
+
+    private async Task IssueAsync(Guid id)
+    {
+        await PurchaseService.IssueOrderAsync(_db!, id);
+        await LoadOrdersAsync();
+    }
+
+    private static string StatusLabel(PurchaseOrderStatus status) => status switch
+    {
+        PurchaseOrderStatus.Draft => "초안",
+        PurchaseOrderStatus.Issued => "발행됨",
+        PurchaseOrderStatus.PartiallyReceived => "부분입고",
+        PurchaseOrderStatus.Received => "입고완료",
+        PurchaseOrderStatus.Closed => "마감",
+        _ => status.ToString(),
+    };
+
+    private class LineDraft
+    {
+        public Guid ItemId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+        public Guid? SourceRequestLineId { get; set; }
+    }
+}

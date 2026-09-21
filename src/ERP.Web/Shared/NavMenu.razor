@@ -2,7 +2,7 @@
 @using ERP.Core.Data
 @using ERP.Core.Entities.Security
 @using Microsoft.EntityFrameworkCore
-@inject ErpDbContext Db
+@inject IDbContextFactory<ErpDbContext> DbFactory
 
 <div class="nav-menu">
     <div class="brand">ERP</div>
@@ -50,18 +50,20 @@
             return;
         }
 
-        var roleIds = await Db.AppUserRoles
+        await using var db = await DbFactory.CreateDbContextAsync();
+
+        var roleIds = await db.AppUserRoles
             .Where(ur => ur.UserId == userId)
             .Select(ur => ur.RoleId)
             .ToListAsync();
 
-        var allowedMenuIds = await Db.RoleMenuPermissions
+        var allowedMenuIds = await db.RoleMenuPermissions
             .Where(rmp => roleIds.Contains(rmp.RoleId))
             .Select(rmp => rmp.MenuId)
             .Distinct()
             .ToListAsync();
 
-        var allowedMenus = await Db.Menus
+        var allowedMenus = await db.Menus
             .Where(m => allowedMenuIds.Contains(m.Id))
             .OrderBy(m => m.SortOrder)
             .ToListAsync();

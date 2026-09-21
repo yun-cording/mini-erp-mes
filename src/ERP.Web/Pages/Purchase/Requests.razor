@@ -1,0 +1,194 @@
+@page "/purchase/requests"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Purchase.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject PurchaseService PurchaseService
+
+<h1>구매요청</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>요청번호</th>
+            <th>요청일</th>
+            <th>요청자</th>
+            <th>상태</th>
+            <th>라인수</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_requests is not null)
+        {
+            @foreach (var r in _requests)
+            {
+                <tr>
+                    <td>@r.Code</td>
+                    <td>@r.RequestDate</td>
+                    <td>@r.RequestedBy</td>
+                    <td>@StatusLabel(r.Status)</td>
+                    <td>@r.Lines.Count</td>
+                    <td>
+                        @if (r.Status == PurchaseRequestStatus.Draft)
+                        {
+                            <button @onclick="() => ApproveAsync(r.Id)">승인</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 구매요청</h2>
+
+<div class="form-block">
+    <label>요청자 <input @bind="_requestedBy" /></label>
+    <label>요청일 <input type="date" @bind="_requestDate" /></label>
+
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>품목</th>
+                <th>수량</th>
+                <th>희망입고일</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < _lines.Count; i++)
+            {
+                var index = i;
+                <tr>
+                    <td>
+                        <select @bind="_lines[index].ItemId">
+                            <option value="">선택</option>
+                            @foreach (var item in _items)
+                            {
+                                <option value="@item.Id">@item.Code - @item.Name</option>
+                            }
+                        </select>
+                    </td>
+                    <td><input type="number" step="1" @bind="_lines[index].Quantity" /></td>
+                    <td><input type="date" @bind="_lines[index].RequiredDate" /></td>
+                    <td><button @onclick="() => _lines.RemoveAt(index)">삭제</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button @onclick="AddLine">라인 추가</button>
+    <button @onclick="SaveRequestAsync">구매요청 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private PurchaseDbContext? _db;
+
+    private List<PurchaseRequest>? _requests;
+    private List<Item> _items = new();
+
+    private string _requestedBy = string.Empty;
+    private DateTime _requestDate = DateTime.Today;
+    private List<LineDraft> _lines = new() { new LineDraft() };
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await PurchaseFactory.CreateDbContextAsync();
+
+        _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+        await LoadRequestsAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadRequestsAsync()
+    {
+        _requests = await _db!.PurchaseRequests
+            .Include(r => r.Lines)
+            .OrderByDescending(r => r.RequestDate)
+            .ToListAsync();
+    }
+
+    private void AddLine() => _lines.Add(new LineDraft());
+
+    private async Task SaveRequestAsync()
+    {
+        _errorMessage = null;
+        var validLines = _lines.Where(l => l.ItemId != Guid.Empty && l.Quantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "최소 한 개 이상의 유효한 라인이 필요합니다.";
+            return;
+        }
+
+        var request = new PurchaseRequest
+        {
+            Id = Guid.NewGuid(),
+            Code = await PurchaseService.GenerateCodeAsync(_db!, "PR"),
+            RequestDate = DateOnly.FromDateTime(_requestDate),
+            RequestedBy = string.IsNullOrWhiteSpace(_requestedBy) ? "미지정" : _requestedBy,
+            Status = PurchaseRequestStatus.Draft,
+        };
+
+        foreach (var line in validLines)
+        {
+            request.Lines.Add(new PurchaseRequestLine
+            {
+                Id = Guid.NewGuid(),
+                PurchaseRequestId = request.Id,
+                ItemId = line.ItemId,
+                Quantity = line.Quantity,
+                RequiredDate = line.RequiredDate.HasValue ? DateOnly.FromDateTime(line.RequiredDate.Value) : null,
+            });
+        }
+
+        _db!.PurchaseRequests.Add(request);
+        await _db.SaveChangesAsync();
+
+        _requestedBy = string.Empty;
+        _requestDate = DateTime.Today;
+        _lines = new List<LineDraft> { new LineDraft() };
+
+        await LoadRequestsAsync();
+    }
+
+    private async Task ApproveAsync(Guid id)
+    {
+        await PurchaseService.ApproveRequestAsync(_db!, id);
+        await LoadRequestsAsync();
+    }
+
+    private static string StatusLabel(PurchaseRequestStatus status) => status switch
+    {
+        PurchaseRequestStatus.Draft => "초안",
+        PurchaseRequestStatus.Approved => "승인됨",
+        PurchaseRequestStatus.Rejected => "반려",
+        _ => status.ToString(),
+    };
+
+    private class LineDraft
+    {
+        public Guid ItemId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public DateTime? RequiredDate { get; set; }
+    }
+}

@@ -1,0 +1,267 @@
+@page "/purchase/receipts"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Purchase.Data
+@using ERP.Modules.Purchase.Entities
+@using ERP.Modules.Purchase.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<PurchaseDbContext> PurchaseFactory
+@inject PurchaseService PurchaseService
+
+<h1>입고</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>입고번호</th>
+            <th>발주번호</th>
+            <th>입고일</th>
+            <th>상태</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_receipts is not null)
+        {
+            @foreach (var g in _receipts)
+            {
+                <tr>
+                    <td>@g.Code</td>
+                    <td>@OrderCode(g.PurchaseOrderId)</td>
+                    <td>@g.ReceiptDate</td>
+                    <td>@StatusLabel(g.Status)</td>
+                    <td>
+                        @if (g.Status == GoodsReceiptStatus.Draft)
+                        {
+                            <button @onclick="() => ConfirmAsync(g.Id)">확정</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 입고</h2>
+
+<div class="form-block">
+    <label>발주
+        <select @bind="_orderId" @bind:after="LoadOrderLinesAsync">
+            <option value="">선택</option>
+            @foreach (var order in _openOrders)
+            {
+                <option value="@order.Id">@order.Code - @SupplierName(order.SupplierPartyId)</option>
+            }
+        </select>
+    </label>
+    <label>창고
+        <select @bind="_warehouseId">
+            <option value="">선택</option>
+            @foreach (var wh in _warehouses)
+            {
+                <option value="@wh.Id">@wh.Code - @wh.Name</option>
+            }
+        </select>
+    </label>
+    <label>입고일 <input type="date" @bind="_receiptDate" /></label>
+
+    @if (_lines.Count > 0)
+    {
+        <table class="grid">
+            <thead>
+                <tr>
+                    <th>품목</th>
+                    <th>발주수량</th>
+                    <th>기입고수량</th>
+                    <th>이번 입고수량</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < _lines.Count; i++)
+                {
+                    var index = i;
+                    <tr>
+                        <td>@ItemName(_lines[index].ItemId)</td>
+                        <td>@_lines[index].OrderedQuantity</td>
+                        <td>@_lines[index].AlreadyReceivedQuantity</td>
+                        <td><input type="number" step="1" @bind="_lines[index].ReceiveQuantity" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <button @onclick="SaveReceiptAsync">입고 등록</button>
+    }
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private PurchaseDbContext? _db;
+
+    private List<GoodsReceipt>? _receipts;
+    private List<PurchaseOrder> _openOrders = new();
+    private List<Warehouse> _warehouses = new();
+    private Dictionary<Guid, Item> _itemsById = new();
+    private Dictionary<Guid, string> _partyNames = new();
+    private Dictionary<Guid, string> _orderCodes = new();
+
+    private Guid _orderId;
+    private Guid _warehouseId;
+    private DateTime _receiptDate = DateTime.Today;
+    private List<LineDraft> _lines = new();
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await PurchaseFactory.CreateDbContextAsync();
+
+        var items = await _erp.Items.ToListAsync();
+        _itemsById = items.ToDictionary(i => i.Id);
+
+        var suppliers = await _erp.Parties.ToListAsync();
+        _partyNames = suppliers.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
+
+        _warehouses = await _erp.Warehouses.OrderBy(w => w.Code).ToListAsync();
+
+        _openOrders = await _db.PurchaseOrders
+            .Include(o => o.Lines)
+            .Where(o => o.Status == PurchaseOrderStatus.Issued || o.Status == PurchaseOrderStatus.PartiallyReceived)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+
+        await LoadReceiptsAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadReceiptsAsync()
+    {
+        _receipts = await _db!.GoodsReceipts
+            .Include(g => g.Lines)
+            .OrderByDescending(g => g.ReceiptDate)
+            .ToListAsync();
+
+        _orderCodes = (await _db.PurchaseOrders.ToListAsync()).ToDictionary(o => o.Id, o => o.Code);
+    }
+
+    private string SupplierName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+    private string OrderCode(Guid id) => _orderCodes.TryGetValue(id, out var code) ? code : "(알 수 없음)";
+
+    private Task LoadOrderLinesAsync()
+    {
+        _lines = new List<LineDraft>();
+        if (_orderId == Guid.Empty)
+        {
+            return Task.CompletedTask;
+        }
+
+        var order = _openOrders.First(o => o.Id == _orderId);
+        _lines = order.Lines
+            .Where(l => l.ReceivedQuantity < l.Quantity)
+            .Select(l => new LineDraft
+            {
+                PurchaseOrderLineId = l.Id,
+                ItemId = l.ItemId,
+                OrderedQuantity = l.Quantity,
+                AlreadyReceivedQuantity = l.ReceivedQuantity,
+                ReceiveQuantity = l.Quantity - l.ReceivedQuantity,
+            })
+            .ToList();
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveReceiptAsync()
+    {
+        _errorMessage = null;
+
+        if (_orderId == Guid.Empty || _warehouseId == Guid.Empty)
+        {
+            _errorMessage = "발주와 창고를 선택하세요.";
+            return;
+        }
+
+        var validLines = _lines.Where(l => l.ReceiveQuantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "입고수량이 0보다 큰 라인이 필요합니다.";
+            return;
+        }
+
+        var receipt = new GoodsReceipt
+        {
+            Id = Guid.NewGuid(),
+            Code = await PurchaseService.GenerateCodeAsync(_db!, "GR"),
+            PurchaseOrderId = _orderId,
+            WarehouseId = _warehouseId,
+            ReceiptDate = DateOnly.FromDateTime(_receiptDate),
+            Status = GoodsReceiptStatus.Draft,
+        };
+
+        foreach (var line in validLines)
+        {
+            receipt.Lines.Add(new GoodsReceiptLine
+            {
+                Id = Guid.NewGuid(),
+                GoodsReceiptId = receipt.Id,
+                PurchaseOrderLineId = line.PurchaseOrderLineId,
+                ItemId = line.ItemId,
+                Quantity = line.ReceiveQuantity,
+            });
+        }
+
+        _db!.GoodsReceipts.Add(receipt);
+        await _db.SaveChangesAsync();
+
+        await PurchaseService.ConfirmGoodsReceiptAsync(_db, receipt.Id);
+
+        _orderId = Guid.Empty;
+        _warehouseId = Guid.Empty;
+        _receiptDate = DateTime.Today;
+        _lines = new List<LineDraft>();
+
+        _openOrders = await _db.PurchaseOrders
+            .Include(o => o.Lines)
+            .Where(o => o.Status == PurchaseOrderStatus.Issued || o.Status == PurchaseOrderStatus.PartiallyReceived)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+
+        await LoadReceiptsAsync();
+    }
+
+    private async Task ConfirmAsync(Guid id)
+    {
+        await PurchaseService.ConfirmGoodsReceiptAsync(_db!, id);
+        await LoadReceiptsAsync();
+    }
+
+    private static string StatusLabel(GoodsReceiptStatus status) => status switch
+    {
+        GoodsReceiptStatus.Draft => "초안",
+        GoodsReceiptStatus.Confirmed => "확정됨",
+        _ => status.ToString(),
+    };
+
+    private class LineDraft
+    {
+        public Guid PurchaseOrderLineId { get; set; }
+        public Guid ItemId { get; set; }
+        public decimal OrderedQuantity { get; set; }
+        public decimal AlreadyReceivedQuantity { get; set; }
+        public decimal ReceiveQuantity { get; set; }
+    }
+}

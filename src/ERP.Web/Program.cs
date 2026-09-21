@@ -1,5 +1,7 @@
 using ERP.Core.Data;
 using ERP.Core.Entities.Security;
+using ERP.Modules.Purchase.Data;
+using ERP.Modules.Purchase.Services;
 using ERP.Web.Data;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +9,20 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // DB: PostgreSQL (무료) - docker-compose.yml의 db 서비스와 연결
+// 모듈러 모놀리식: 물리 DB는 하나(erp)이고, 모듈별로 DbContext를 분리해 마이그레이션/스키마를 독립적으로 관리한다.
+//
+// Blazor Server는 한 서킷 안의 여러 컴포넌트(레이아웃의 NavMenu + 페이지 본문 등)가 동시에
+// 초기화되므로, 같은 DbContext 인스턴스를 공유하면 "A command is already in progress" 오류가 난다.
+// 그래서 컴포넌트에는 스코프 인스턴스 대신 IDbContextFactory로 각자 짧게 사는 인스턴스를 만들어 쓰게 한다.
+// (Identity는 스코프 DbContext가 필요하므로 ErpDbContext만 AddDbContext도 함께 등록한다.)
+builder.Services.AddDbContextFactory<ErpDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
 builder.Services.AddDbContext<ErpDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+
+builder.Services.AddDbContextFactory<PurchaseDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+builder.Services.AddScoped<PurchaseService>();
 
 // 인증: ASP.NET Core Identity (무료) - 사용자별 화면 권한 관리의 기반
 builder.Services
@@ -49,6 +63,11 @@ app.MapFallbackToPage("/_Host");
 using (var scope = app.Services.CreateScope())
 {
     await RbacSeeder.SeedAsync(scope.ServiceProvider);
+    await MasterDataSeeder.SeedAsync(scope.ServiceProvider);
+
+    var purchaseDbFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<PurchaseDbContext>>();
+    await using var purchaseDb = await purchaseDbFactory.CreateDbContextAsync();
+    await purchaseDb.Database.MigrateAsync();
 }
 
 app.Run();

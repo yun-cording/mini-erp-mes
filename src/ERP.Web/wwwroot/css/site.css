@@ -102,3 +102,37 @@ main {
 .login-box .error {
     color: #c0392b;
 }
+
+.grid {
+    border-collapse: collapse;
+    width: 100%;
+    margin-bottom: 16px;
+}
+
+.grid th,
+.grid td {
+    border: 1px solid #ddd;
+    padding: 6px 10px;
+    text-align: left;
+}
+
+.grid th {
+    background: #f4f6f8;
+}
+
+.form-block {
+    max-width: 720px;
+    padding: 16px;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    margin-bottom: 24px;
+}
+
+.form-block label {
+    display: block;
+    margin-bottom: 10px;
+}
+
+.form-block .error {
+    color: #c0392b;
+}
