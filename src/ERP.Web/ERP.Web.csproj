@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ERP.Core\ERP.Core.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Purchase\ERP.Modules.Purchase.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Sales\ERP.Modules.Sales.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Production\ERP.Modules.Production.csproj" />
+    <ProjectReference Include="..\ERP.Modules.Quality\ERP.Modules.Quality.csproj" />
+  </ItemGroup>
+
+</Project>
