@@ -1,165 +1,383 @@
+/* ==========================================================================
+   테마 시스템
+   - 기본값(:root)은 "라이트" 테마다. 로그인 화면처럼 .page 래퍼가 없는 곳에서도
+     항상 밝고 읽기 쉬운 상태로 보이도록 하기 위함이다.
+   - 로그인 이후에는 MainLayout이 사용자의 저장된 테마를 .page 요소의
+     data-app-theme 속성으로 내려주고, 아래 [data-app-theme="..."] 블록이
+     같은 --pico-* 변수를 덮어써서 Pico가 그리는 버튼/입력/표까지 함께 바뀐다.
+   - 새 테마를 추가하려면: 이 블록 + ERP.Core/Theming/ThemeCatalog.cs 둘 다 갱신.
+   ========================================================================== */
+
+:root {
+    color-scheme: light;
+
+    --pico-background-color: #f4f6f9;
+    --pico-color: #23272f;
+    --pico-primary: #2f6fd6;
+    --pico-primary-background: #2f6fd6;
+    --pico-primary-border: #2f6fd6;
+    --pico-primary-hover: #2559ad;
+    --pico-primary-hover-background: #2559ad;
+    --pico-primary-hover-border: #2559ad;
+    --pico-primary-focus: rgba(47, 111, 214, 0.25);
+    --pico-primary-inverse: #fff;
+    --pico-muted-color: #6b7280;
+    --pico-muted-border-color: #e3e7ed;
+    --pico-border-color: #e3e7ed;
+    --pico-card-background-color: #ffffff;
+    --pico-card-border-color: #e3e7ed;
+    --pico-card-box-shadow: 0 1px 2px rgba(20, 30, 50, 0.06);
+    --pico-table-border-color: #e3e7ed;
+    --pico-table-row-stripped-background-color: #f8f9fb;
+    --pico-form-element-background-color: #ffffff;
+    --pico-form-element-border-color: #d3d9e2;
+    --pico-form-element-color: #23272f;
+    --pico-dropdown-background-color: #ffffff;
+    --pico-dropdown-border-color: #e3e7ed;
+
+    --app-sidebar-bg: #ffffff;
+    --app-sidebar-text: #40485a;
+    --app-sidebar-muted: #8892a3;
+    --app-sidebar-border: #e6e9ef;
+    --app-sidebar-link-hover-bg: #eef3fc;
+    --app-sidebar-active-bg: #e7effc;
+    --app-brand-color: #2f6fd6;
+    --app-topbar-bg: #ffffff;
+    --app-topbar-border: #e6e9ef;
+    --app-warn-bg: #fdf1ef;
+    --app-warn-border: #e8b3a8;
+    --app-warn-text: #c0392b;
+}
+
+.page[data-app-theme="dark"] {
+    color-scheme: dark;
+
+    --pico-background-color: #1c2028;
+    --pico-color: #e6e9f0;
+    --pico-primary: #6893ee;
+    --pico-primary-background: #4c74d8;
+    --pico-primary-border: #4c74d8;
+    --pico-primary-hover: #7ea1f2;
+    --pico-primary-hover-background: #5d84e6;
+    --pico-primary-hover-border: #5d84e6;
+    --pico-primary-focus: rgba(104, 147, 238, 0.35);
+    --pico-primary-inverse: #0d1117;
+    --pico-muted-color: #9aa3b5;
+    --pico-muted-border-color: #333a48;
+    --pico-border-color: #333a48;
+    --pico-card-background-color: #242933;
+    --pico-card-border-color: #333a48;
+    --pico-card-box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --pico-table-border-color: #333a48;
+    --pico-table-row-stripped-background-color: #20242d;
+    --pico-form-element-background-color: #242933;
+    --pico-form-element-border-color: #3a4150;
+    --pico-form-element-color: #e6e9f0;
+    --pico-dropdown-background-color: #242933;
+    --pico-dropdown-border-color: #333a48;
+
+    --app-sidebar-bg: #14171e;
+    --app-sidebar-text: #cfd5e3;
+    --app-sidebar-muted: #7a8296;
+    --app-sidebar-border: #262b35;
+    --app-sidebar-link-hover-bg: #1f2430;
+    --app-sidebar-active-bg: #232a3a;
+    --app-brand-color: #8fb0f5;
+    --app-topbar-bg: #1c2028;
+    --app-topbar-border: #2a2f3a;
+    --app-warn-bg: #3a2422;
+    --app-warn-border: #6b3a34;
+    --app-warn-text: #ff8a7a;
+}
+
+.page[data-app-theme="blue"] {
+    color-scheme: light;
+
+    --pico-background-color: #f2f6fc;
+    --pico-primary: #2f6fd6;
+    --pico-primary-background: #2f6fd6;
+    --pico-primary-border: #2f6fd6;
+    --pico-primary-hover: #2559ad;
+    --pico-primary-hover-background: #2559ad;
+    --pico-card-background-color: #ffffff;
+    --pico-card-border-color: #dfe7f5;
+    --pico-table-border-color: #dfe7f5;
+    --pico-table-row-stripped-background-color: #f4f8fd;
+    --pico-form-element-border-color: #c7d5ec;
+
+    --app-sidebar-bg: #3d6fc0;
+    --app-sidebar-text: #eaf1fc;
+    --app-sidebar-muted: #c4d7f2;
+    --app-sidebar-border: #4b7bc9;
+    --app-sidebar-link-hover-bg: #4b7bc9;
+    --app-sidebar-active-bg: #558bd8;
+    --app-brand-color: #ffffff;
+    --app-topbar-bg: #ffffff;
+    --app-topbar-border: #dfe7f5;
+}
+
+.page[data-app-theme="green"] {
+    color-scheme: light;
+
+    --pico-background-color: #f2f8f3;
+    --pico-primary: #2f8f5b;
+    --pico-primary-background: #2f8f5b;
+    --pico-primary-border: #2f8f5b;
+    --pico-primary-hover: #257048;
+    --pico-primary-hover-background: #257048;
+    --pico-card-background-color: #ffffff;
+    --pico-card-border-color: #dcede0;
+    --pico-table-border-color: #dcede0;
+    --pico-table-row-stripped-background-color: #f5faf6;
+    --pico-form-element-border-color: #c3ddc9;
+
+    --app-sidebar-bg: #3a8259;
+    --app-sidebar-text: #eaf7ef;
+    --app-sidebar-muted: #bfe0cc;
+    --app-sidebar-border: #479067;
+    --app-sidebar-link-hover-bg: #479067;
+    --app-sidebar-active-bg: #519c72;
+    --app-brand-color: #ffffff;
+    --app-topbar-bg: #ffffff;
+    --app-topbar-border: #dcede0;
+}
+
+/* ==========================================================================
+   레이아웃
+   ========================================================================== */
+
 * {
     box-sizing: border-box;
 }
 
 body {
     margin: 0;
-    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
-    color: #222;
+    font-family: "Pretendard", "Segoe UI", "Malgun Gothic", var(--pico-font-family-sans-serif, sans-serif);
+    background: var(--pico-background-color);
+    color: var(--pico-color);
 }
 
 .page {
     display: flex;
     min-height: 100vh;
+    background: var(--pico-background-color);
+    color: var(--pico-color);
+    transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .sidebar {
-    width: 220px;
-    background: #1f2d3d;
-    color: #fff;
-    padding: 16px 0;
+    width: 232px;
+    flex-shrink: 0;
+    background: var(--app-sidebar-bg);
+    color: var(--app-sidebar-text);
+    border-right: 1px solid var(--app-sidebar-border);
+    padding: 20px 0;
+    transition: background-color 0.15s ease;
 }
 
 .nav-menu .brand {
-    font-size: 1.2rem;
-    font-weight: bold;
-    padding: 0 16px 12px;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--app-brand-color);
+    padding: 0 20px 16px;
 }
 
 .menu-tree,
 .menu-tree ul {
     list-style: none;
     margin: 0;
-    padding-left: 16px;
+    padding-left: 14px;
 }
 
 .menu-tree {
     padding-left: 0;
 }
 
-.menu-tree li {
-    padding: 4px 16px;
+.menu-tree > li {
+    margin-bottom: 2px;
 }
 
-.menu-tree a {
-    color: #cfe3ff;
+.menu-tree li {
+    padding: 2px 20px;
+}
+
+.menu-tree li > span {
+    display: block;
+    padding: 8px 4px;
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: var(--app-sidebar-text);
+}
+
+.menu-tree li > a {
+    display: block;
+    padding: 6px 10px;
+    margin: 1px 0;
+    border-radius: 8px;
+    color: var(--app-sidebar-text);
+    text-decoration: none;
+    font-size: 0.92rem;
+    transition: background-color 0.12s ease;
+}
+
+.menu-tree li > a:hover {
+    background: var(--app-sidebar-link-hover-bg);
     text-decoration: none;
 }
 
-.menu-tree a:hover {
-    text-decoration: underline;
-}
-
 .no-menu {
-    padding: 0 16px;
-    color: #aaa;
+    padding: 0 20px;
+    color: var(--app-sidebar-muted);
 }
 
 main {
     flex: 1;
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 
 .top-row {
     display: flex;
     justify-content: flex-end;
-    gap: 12px;
+    gap: 16px;
     align-items: center;
-    padding: 10px 24px;
-    border-bottom: 1px solid #ddd;
+    padding: 12px 28px;
+    background: var(--app-topbar-bg);
+    border-bottom: 1px solid var(--app-topbar-border);
+}
+
+.top-row .user-name {
+    color: var(--pico-muted-color);
+    font-size: 0.92rem;
+}
+
+.top-row a {
+    font-size: 0.92rem;
 }
 
 .content {
-    padding: 24px;
+    padding: 28px;
+    flex: 1;
 }
 
 .content .error {
-    color: #c0392b;
+    color: var(--app-warn-text);
     font-weight: 600;
 }
 
+/* ==========================================================================
+   로그인 화면 (로그인 전이라 사용자 테마를 알 수 없으므로 항상 라이트 고정)
+   ========================================================================== */
+
 .login-box {
-    max-width: 320px;
-    margin: 80px auto;
-    padding: 24px;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    font-family: "Segoe UI", "Malgun Gothic", sans-serif;
+    max-width: 360px;
+    margin: 90px auto;
+    padding: 32px;
+    border: 1px solid var(--pico-card-border-color);
+    border-radius: 16px;
+    background: var(--pico-card-background-color);
+    box-shadow: 0 4px 18px rgba(20, 30, 50, 0.08);
 }
 
-.login-box label {
-    display: block;
-    margin-bottom: 12px;
-}
-
-.login-box input {
-    width: 100%;
-    padding: 8px;
-    margin-top: 4px;
-}
-
-.login-box button {
-    width: 100%;
-    padding: 8px;
+.login-box h1 {
+    font-size: 1.4rem;
+    margin-bottom: 20px;
 }
 
 .login-box .error {
-    color: #c0392b;
+    color: var(--app-warn-text);
 }
 
-.grid {
+/* ==========================================================================
+   데이터 테이블 (원래 이름은 .grid였으나 Pico의 CSS-그리드 유틸리티 .grid와
+   충돌해서 .data-table로 바꿨다)
+   ========================================================================== */
+
+.data-table {
     border-collapse: collapse;
     width: 100%;
-    margin-bottom: 16px;
+    margin-bottom: 20px;
+    border: 1px solid var(--pico-table-border-color);
+    border-radius: 10px;
+    overflow: hidden;
 }
 
-.grid th,
-.grid td {
-    border: 1px solid #ddd;
-    padding: 6px 10px;
+.data-table th,
+.data-table td {
+    border-bottom: 1px solid var(--pico-table-border-color);
+    padding: 9px 12px;
     text-align: left;
 }
 
-.grid th {
-    background: #f4f6f8;
+.data-table th {
+    background: var(--pico-table-row-stripped-background-color);
+    font-weight: 600;
+    font-size: 0.9rem;
 }
+
+.data-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.data-table-nav tbody tr {
+    cursor: pointer;
+    transition: background-color 0.1s ease;
+}
+
+.data-table-nav tbody tr:hover {
+    background: var(--app-sidebar-active-bg, var(--pico-table-row-stripped-background-color));
+    filter: brightness(1.02);
+}
+
+/* ==========================================================================
+   폼 블록 / 힌트 / KPI 카드
+   ========================================================================== */
 
 .form-block {
     max-width: 720px;
-    padding: 16px;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    margin-bottom: 24px;
+    padding: 20px;
+    border: 1px solid var(--pico-card-border-color);
+    border-radius: 12px;
+    background: var(--pico-card-background-color);
+    box-shadow: var(--pico-card-box-shadow);
+    margin-bottom: 28px;
 }
 
 .form-block label {
     display: block;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
 }
 
 .form-block .error {
-    color: #c0392b;
+    color: var(--app-warn-text);
+}
+
+.hint {
+    color: var(--pico-muted-color);
+    font-size: 0.9rem;
+    margin-top: -10px;
 }
 
 .kpi-grid {
     display: flex;
     flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 24px;
+    gap: 14px;
+    margin-bottom: 28px;
 }
 
 .kpi-tile {
-    min-width: 180px;
-    padding: 16px;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    background: #fafbfc;
+    min-width: 190px;
+    padding: 18px;
+    border: 1px solid var(--pico-card-border-color);
+    border-radius: 12px;
+    background: var(--pico-card-background-color);
+    box-shadow: var(--pico-card-box-shadow);
 }
 
 .kpi-tile.kpi-warn {
-    border-color: #c0392b;
-    background: #fdf1ef;
+    border-color: var(--app-warn-border);
+    background: var(--app-warn-bg);
 }
 
 .kpi-value {
@@ -169,32 +387,22 @@ main {
 
 .kpi-label {
     margin-top: 4px;
-    color: #555;
+    color: var(--pico-muted-color);
     font-size: 0.9rem;
 }
 
 .kpi-warn-text {
-    color: #c0392b;
+    color: var(--app-warn-text);
     font-weight: 600;
 }
 
 .kpi-warn-row {
-    background: #fdf1ef;
+    background: var(--app-warn-bg);
 }
 
-.grid-nav tbody tr {
-    cursor: pointer;
-}
-
-.grid-nav tbody tr:hover {
-    background: #eef4fb;
-}
-
-.hint {
-    color: #666;
-    font-size: 0.9rem;
-    margin-top: -8px;
-}
+/* ==========================================================================
+   BOM현황 트리
+   ========================================================================== */
 
 .bom-tree {
     margin-bottom: 24px;
@@ -214,7 +422,7 @@ main {
     list-style: none;
     margin: 2px 0 2px 9px;
     padding: 0 0 0 20px;
-    border-left: 1px dashed #bbb;
+    border-left: 1px dashed var(--pico-muted-border-color);
 }
 
 .bom-children li {
@@ -228,40 +436,41 @@ main {
     top: 15px;
     left: -20px;
     width: 18px;
-    border-top: 1px dashed #bbb;
+    border-top: 1px dashed var(--pico-muted-border-color);
 }
 
 .bom-row {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 8px;
-    border: 1px solid #ddd;
-    border-radius: 6px;
+    padding: 5px 10px;
+    border: 1px solid var(--pico-card-border-color);
+    border-radius: 8px;
     cursor: pointer;
-    background: #fff;
+    background: var(--pico-card-background-color);
+    transition: background-color 0.12s ease;
 }
 
 .bom-row:hover {
-    background: #eef4fb;
+    background: var(--pico-table-row-stripped-background-color);
 }
 
 .bom-toggle {
     display: inline-block;
     width: 14px;
     text-align: center;
-    color: #888;
+    color: var(--pico-muted-color);
     cursor: pointer;
     user-select: none;
 }
 
 .bom-toggle:hover {
-    color: #333;
+    color: var(--pico-color);
 }
 
 .bom-kind-badge {
     display: inline-block;
-    padding: 1px 6px;
+    padding: 1px 8px;
     border-radius: 10px;
     font-size: 0.75rem;
     color: #fff;
@@ -277,12 +486,12 @@ main {
 }
 
 .bom-qty {
-    color: #555;
+    color: var(--pico-muted-color);
     font-size: 0.85rem;
 }
 
 .bom-root > .bom-row {
-    background: #f4f6f8;
+    background: var(--pico-table-row-stripped-background-color);
     font-weight: 600;
 }
 
@@ -292,4 +501,65 @@ main {
 
 .bom-toolbar button {
     margin-right: 8px;
+    width: auto;
+}
+
+/* ==========================================================================
+   테마 설정 화면
+   ========================================================================== */
+
+.theme-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.theme-card {
+    width: 200px;
+    padding: 0;
+    border: 2px solid var(--pico-card-border-color);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    background: var(--pico-card-background-color);
+    transition: border-color 0.12s ease, transform 0.12s ease;
+    text-align: left;
+}
+
+.theme-card:hover {
+    transform: translateY(-2px);
+}
+
+.theme-card.theme-card-selected {
+    border-color: var(--pico-primary);
+}
+
+.theme-card-preview {
+    height: 90px;
+    display: flex;
+}
+
+.theme-card-preview .theme-card-preview-side {
+    width: 34%;
+}
+
+.theme-card-preview .theme-card-preview-main {
+    flex: 1;
+}
+
+.theme-card-body {
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.theme-card-name {
+    font-weight: 600;
+}
+
+.theme-card-check {
+    color: var(--pico-primary);
+    font-weight: 700;
 }

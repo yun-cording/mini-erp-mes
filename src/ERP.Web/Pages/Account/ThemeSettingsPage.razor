@@ -1,0 +1,97 @@
+@page "/account/theme"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using System.Security.Claims
+@using ERP.Core.Data
+@using ERP.Core.Theming
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject NavigationManager Nav
+
+<h1>테마설정</h1>
+<p class="hint">화면 배색을 선택하면 바로 적용된다. 이 설정은 로그인 계정에 저장되어 다른 기기에서도 동일하게 적용된다.</p>
+
+@if (_currentTheme is not null)
+{
+    <div class="theme-grid">
+        @foreach (var theme in ThemeCatalog.Themes)
+        {
+            var selected = theme.Code == _currentTheme;
+            <button type="button"
+                    class="@("theme-card" + (selected ? " theme-card-selected" : ""))"
+                    @onclick="() => SelectThemeAsync(theme.Code)">
+                <span class="theme-card-preview">
+                    <span class="theme-card-preview-side" style="background:@theme.PreviewAccent"></span>
+                    <span class="theme-card-preview-main" style="background:@theme.PreviewBackground"></span>
+                </span>
+                <span class="theme-card-body">
+                    <span class="theme-card-name">@theme.Name</span>
+                    @if (selected)
+                    {
+                        <span class="theme-card-check">✓ 적용중</span>
+                    }
+                </span>
+            </button>
+        }
+    </div>
+}
+
+@if (_errorMessage is not null)
+{
+    <p class="error">@_errorMessage</p>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private ErpDbContext? _erp;
+    private Guid _userId;
+    private string? _currentTheme;
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+
+        if (AuthStateTask is null)
+        {
+            _errorMessage = "로그인 정보를 확인할 수 없습니다.";
+            return;
+        }
+
+        var authState = await AuthStateTask;
+        var userIdText = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdText, out _userId))
+        {
+            _errorMessage = "로그인 정보를 확인할 수 없습니다.";
+            return;
+        }
+
+        var themeName = await _erp.Users.Where(u => u.Id == _userId).Select(u => u.ThemeName).FirstOrDefaultAsync();
+        _currentTheme = ThemeCatalog.IsValid(themeName) ? themeName : ThemeCatalog.DefaultTheme;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+    }
+
+    private async Task SelectThemeAsync(string themeCode)
+    {
+        _errorMessage = null;
+
+        var user = await _erp!.Users.FirstOrDefaultAsync(u => u.Id == _userId);
+        if (user is null)
+        {
+            _errorMessage = "사용자를 찾을 수 없습니다.";
+            return;
+        }
+
+        user.ThemeName = themeCode;
+        await _erp.SaveChangesAsync();
+
+        // MainLayout이 테마를 다시 읽어 .page에 반영하도록 전체 새로고침한다.
+        Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+}

@@ -1,13 +1,15 @@
 @inherits LayoutComponentBase
 @implements IDisposable
+@using System.Security.Claims
 @using ERP.Core.Data
 @using ERP.Core.Services
+@using ERP.Core.Theming
 @using Microsoft.EntityFrameworkCore
 @inject NavigationManager Navigation
 @inject IDbContextFactory<ErpDbContext> ErpFactory
 @inject MenuAccessService MenuAccessService
 
-<div class="page">
+<div class="page" data-app-theme="@_themeName">
     <div class="sidebar">
         <NavMenu />
     </div>
@@ -17,6 +19,7 @@
             <AuthorizeView>
                 <Authorized>
                     <span class="user-name">@context.User.Identity?.Name</span>
+                    <a href="/account/theme">테마설정</a>
                     <a href="/Account/Logout">로그아웃</a>
                 </Authorized>
             </AuthorizeView>
@@ -49,11 +52,35 @@
 
     private bool? _accessGranted;
     private string? _lastCheckedPath;
+    private string _themeName = ThemeCatalog.DefaultTheme;
 
     protected override async Task OnInitializedAsync()
     {
         Navigation.LocationChanged += OnLocationChanged;
+        await LoadThemeAsync();
         await CheckAccessAsync();
+    }
+
+    private async Task LoadThemeAsync()
+    {
+        if (AuthStateTask is null)
+        {
+            return;
+        }
+
+        var authState = await AuthStateTask;
+        var userIdText = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdText, out var userId))
+        {
+            return;
+        }
+
+        await using var db = await ErpFactory.CreateDbContextAsync();
+        var themeName = await db.Users.Where(u => u.Id == userId).Select(u => u.ThemeName).FirstOrDefaultAsync();
+        if (ThemeCatalog.IsValid(themeName))
+        {
+            _themeName = themeName!;
+        }
     }
 
     private async void OnLocationChanged(object? sender, LocationChangedEventArgs e)
