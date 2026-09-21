@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "erp-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/ERP.Web/ERP.Web.csproj", "--urls", "http://localhost:5080"],
+      "port": 5080
+    }
+  ]
+}

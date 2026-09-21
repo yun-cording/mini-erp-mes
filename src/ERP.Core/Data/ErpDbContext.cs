@@ -1,5 +1,6 @@
 using ERP.Core.Entities.MasterData;
 using ERP.Core.Entities.Security;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 

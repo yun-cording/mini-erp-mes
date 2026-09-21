@@ -1,0 +1,104 @@
+@using System.Security.Claims
+@using ERP.Core.Data
+@using ERP.Core.Entities.Security
+@using Microsoft.EntityFrameworkCore
+@inject ErpDbContext Db
+
+<div class="nav-menu">
+    <div class="brand">ERP</div>
+
+    @if (_rootMenus is null)
+    {
+        <p>메뉴를 불러오는 중...</p>
+    }
+    else if (_rootMenus.Count == 0)
+    {
+        <p class="no-menu">할당된 메뉴가 없습니다.</p>
+    }
+    else
+    {
+        <ul class="menu-tree">
+            @foreach (var menu in _rootMenus)
+            {
+                @RenderMenu(menu)
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private List<Menu>? _rootMenus;
+    private ILookup<Guid?, Menu>? _menusByParent;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (AuthStateTask is null)
+        {
+            _rootMenus = new List<Menu>();
+            return;
+        }
+
+        var authState = await AuthStateTask;
+        var userIdText = authState.User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!Guid.TryParse(userIdText, out var userId))
+        {
+            _rootMenus = new List<Menu>();
+            return;
+        }
+
+        var roleIds = await Db.AppUserRoles
+            .Where(ur => ur.UserId == userId)
+            .Select(ur => ur.RoleId)
+            .ToListAsync();
+
+        var allowedMenuIds = await Db.RoleMenuPermissions
+            .Where(rmp => roleIds.Contains(rmp.RoleId))
+            .Select(rmp => rmp.MenuId)
+            .Distinct()
+            .ToListAsync();
+
+        var allowedMenus = await Db.Menus
+            .Where(m => allowedMenuIds.Contains(m.Id))
+            .OrderBy(m => m.SortOrder)
+            .ToListAsync();
+
+        _menusByParent = allowedMenus.ToLookup(m => m.ParentMenuId);
+        _rootMenus = _menusByParent[null].ToList();
+    }
+
+    private RenderFragment RenderMenu(Menu menu) => builder =>
+    {
+        var children = _menusByParent?[menu.Id].ToList() ?? new List<Menu>();
+
+        builder.OpenElement(0, "li");
+        if (string.IsNullOrEmpty(menu.ScreenRoute))
+        {
+            builder.OpenElement(1, "span");
+            builder.AddContent(2, menu.Name);
+            builder.CloseElement();
+        }
+        else
+        {
+            builder.OpenElement(1, "a");
+            builder.AddAttribute(2, "href", menu.ScreenRoute);
+            builder.AddContent(3, menu.Name);
+            builder.CloseElement();
+        }
+
+        if (children.Count > 0)
+        {
+            builder.OpenElement(4, "ul");
+            foreach (var child in children)
+            {
+                builder.AddContent(5, RenderMenu(child));
+            }
+            builder.CloseElement();
+        }
+
+        builder.CloseElement();
+    };
+}

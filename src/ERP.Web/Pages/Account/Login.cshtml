@@ -1,0 +1,39 @@
+@page
+@model ERP.Web.Pages.Account.LoginModel
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8" />
+    <title>로그인 - ERP</title>
+    <link rel="stylesheet" href="~/css/site.css" />
+</head>
+<body>
+    <div class="login-box">
+        <h1>ERP 로그인</h1>
+
+        @if (Model.ErrorMessage is not null)
+        {
+            <p class="error">@Model.ErrorMessage</p>
+        }
+
+        <form method="post">
+            <input type="hidden" asp-for="ReturnUrl" />
+
+            <label>
+                아이디
+                <input asp-for="UserName" autofocus />
+            </label>
+
+            <label>
+                비밀번호
+                <input asp-for="Password" type="password" />
+            </label>
+
+            <button type="submit">로그인</button>
+        </form>
+    </div>
+</body>
+</html>
