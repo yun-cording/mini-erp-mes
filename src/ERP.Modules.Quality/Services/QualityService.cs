@@ -17,6 +17,7 @@ public class QualityService
         {
             "QI" => await db.InboundInspections.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
             "QP" => await db.ProcessInspections.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
+            "QO" => await db.OutgoingInspections.CountAsync(i => i.Code.StartsWith(likePrefix), ct),
             "NCR" => await db.NonconformanceReports.CountAsync(n => n.Code.StartsWith(likePrefix), ct),
             _ => throw new ArgumentOutOfRangeException(nameof(prefix)),
         };
@@ -98,6 +99,46 @@ public class QualityService
         if (failedQuantity > 0)
         {
             await AddNonconformanceAsync(db, InspectionSourceType.Process, inspection.Id, inspection.Code, "공정검사", itemId, failedQuantity, inspection.InspectionDate, ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return inspection;
+    }
+
+    public async Task<OutgoingInspection> RegisterOutgoingInspectionAsync(
+        QualityDbContext db,
+        Guid shipmentId,
+        Guid shipmentLineId,
+        Guid itemId,
+        Guid? inspectionStandardId,
+        string inspectorName,
+        decimal passedQuantity,
+        decimal failedQuantity,
+        string? note,
+        CancellationToken ct = default)
+    {
+        var inspection = new OutgoingInspection
+        {
+            Id = Guid.NewGuid(),
+            Code = await GenerateCodeAsync(db, "QO", ct),
+            ShipmentId = shipmentId,
+            ShipmentLineId = shipmentLineId,
+            ItemId = itemId,
+            InspectionStandardId = inspectionStandardId,
+            InspectionDate = DateOnly.FromDateTime(DateTime.Today),
+            InspectorName = inspectorName,
+            InspectedQuantity = ValidateQuantities(passedQuantity, failedQuantity),
+            PassedQuantity = passedQuantity,
+            FailedQuantity = failedQuantity,
+            Result = DetermineResult(passedQuantity, failedQuantity),
+            Note = note,
+        };
+
+        db.OutgoingInspections.Add(inspection);
+
+        if (failedQuantity > 0)
+        {
+            await AddNonconformanceAsync(db, InspectionSourceType.Outgoing, inspection.Id, inspection.Code, "출하검사", itemId, failedQuantity, inspection.InspectionDate, ct);
         }
 
         await db.SaveChangesAsync(ct);

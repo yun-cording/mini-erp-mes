@@ -1,0 +1,205 @@
+@page "/sales/orders"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Sales.Data
+@using ERP.Modules.Sales.Entities
+@using ERP.Modules.Sales.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
+@inject SalesService SalesService
+
+<h1>수주</h1>
+<p>이번 단계(Phase 4 MVP)에서는 견적 없이 수주를 바로 등록한다 (견적은 로드맵상 이번 단계 범위 밖).</p>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>수주번호</th>
+            <th>고객사</th>
+            <th>수주일</th>
+            <th>상태</th>
+            <th>라인수</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_orders is not null)
+        {
+            @foreach (var o in _orders)
+            {
+                <tr>
+                    <td>@o.Code</td>
+                    <td>@CustomerName(o.CustomerPartyId)</td>
+                    <td>@o.OrderDate</td>
+                    <td>@StatusLabel(o.Status)</td>
+                    <td>@o.Lines.Count</td>
+                    <td>
+                        @if (o.Status == SalesOrderStatus.Draft)
+                        {
+                            <button @onclick="() => ConfirmAsync(o.Id)">확정</button>
+                        }
+                    </td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 수주</h2>
+<div class="form-block">
+    <label>고객사
+        <select @bind="_customerId">
+            <option value="">선택</option>
+            @foreach (var customer in _customers)
+            {
+                <option value="@customer.Id">@customer.Code - @customer.Name</option>
+            }
+        </select>
+    </label>
+    <label>수주일 <input type="date" @bind="_orderDate" /></label>
+
+    <table class="grid">
+        <thead>
+            <tr>
+                <th>품목</th>
+                <th>수량</th>
+                <th>단가</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @for (var i = 0; i < _lines.Count; i++)
+            {
+                var index = i;
+                <tr>
+                    <td>
+                        <select @bind="_lines[index].ItemId">
+                            <option value="">선택</option>
+                            @foreach (var item in _items)
+                            {
+                                <option value="@item.Id">@item.Code - @item.Name</option>
+                            }
+                        </select>
+                    </td>
+                    <td><input type="number" step="1" @bind="_lines[index].Quantity" /></td>
+                    <td><input type="number" step="0.01" @bind="_lines[index].UnitPrice" /></td>
+                    <td><button @onclick="() => _lines.RemoveAt(index)">삭제</button></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    <button @onclick="AddLine">라인 추가</button>
+    <button @onclick="SaveOrderAsync">수주 등록</button>
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private SalesDbContext? _db;
+
+    private List<Party> _customers = new();
+    private List<Item> _items = new();
+    private Dictionary<Guid, string> _partyNames = new();
+    private List<SalesOrder>? _orders;
+
+    private Guid _customerId;
+    private DateTime _orderDate = DateTime.Today;
+    private List<LineDraft> _lines = new() { new LineDraft() };
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await SalesFactory.CreateDbContextAsync();
+
+        _customers = await _erp.Parties
+            .Where(p => p.IsActive && (p.Type == PartyType.Customer || p.Type == PartyType.Both))
+            .OrderBy(p => p.Code)
+            .ToListAsync();
+        _partyNames = _customers.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
+
+        _items = await _erp.Items.Where(i => i.IsActive).OrderBy(i => i.Code).ToListAsync();
+
+        await LoadOrdersAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadOrdersAsync()
+    {
+        _orders = await _db!.SalesOrders
+            .Include(o => o.Lines)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+    }
+
+    private string CustomerName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+
+    private void AddLine() => _lines.Add(new LineDraft());
+
+    private async Task SaveOrderAsync()
+    {
+        _errorMessage = null;
+
+        if (_customerId == Guid.Empty)
+        {
+            _errorMessage = "고객사를 선택하세요.";
+            return;
+        }
+
+        var validLines = _lines.Where(l => l.ItemId != Guid.Empty && l.Quantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "최소 한 개 이상의 유효한 라인이 필요합니다.";
+            return;
+        }
+
+        await SalesService.CreateSalesOrderAsync(
+            _db!,
+            _customerId,
+            DateOnly.FromDateTime(_orderDate),
+            validLines.Select(l => (l.ItemId, l.Quantity, l.UnitPrice)),
+            null);
+
+        _customerId = Guid.Empty;
+        _orderDate = DateTime.Today;
+        _lines = new List<LineDraft> { new LineDraft() };
+
+        await LoadOrdersAsync();
+    }
+
+    private async Task ConfirmAsync(Guid id)
+    {
+        await SalesService.ConfirmSalesOrderAsync(_db!, id);
+        await LoadOrdersAsync();
+    }
+
+    private static string StatusLabel(SalesOrderStatus status) => status switch
+    {
+        SalesOrderStatus.Draft => "초안",
+        SalesOrderStatus.Confirmed => "확정됨",
+        SalesOrderStatus.PartiallyShipped => "부분출고",
+        SalesOrderStatus.Shipped => "출고완료",
+        SalesOrderStatus.Closed => "마감",
+        _ => status.ToString(),
+    };
+
+    private class LineDraft
+    {
+        public Guid ItemId { get; set; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal UnitPrice { get; set; }
+    }
+}

@@ -20,6 +20,12 @@ public static class MasterDataSeeder
             await db.SaveChangesAsync();
         }
 
+        if (!await db.Parties.AnyAsync(p => p.Code == "CUS-001"))
+        {
+            db.Parties.Add(new Party { Id = Guid.NewGuid(), Code = "CUS-001", Name = "정밀전장(주)", Type = PartyType.Customer, IsActive = true });
+            await db.SaveChangesAsync();
+        }
+
         if (!await db.Items.AnyAsync())
         {
             await db.Items.AddRangeAsync(
@@ -89,6 +95,21 @@ public static class MasterDataSeeder
                 ItemId = itemBracket.Id,
                 Type = InspectionType.InProcess,
                 InspectionItem = "외관/조립상태",
+                SamplingMethod = "전수검사",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.InspectionStandards.AnyAsync(s => s.Type == InspectionType.Outgoing))
+        {
+            var itemBracket = await db.Items.FirstAsync(i => i.Code == "ITEM-100");
+
+            db.InspectionStandards.Add(new InspectionStandard
+            {
+                Id = Guid.NewGuid(),
+                ItemId = itemBracket.Id,
+                Type = InspectionType.Outgoing,
+                InspectionItem = "포장/외관 최종확인",
                 SamplingMethod = "전수검사",
             });
             await db.SaveChangesAsync();

@@ -37,6 +37,7 @@ public static class RbacSeeder
         var quaMenu = await EnsureMenuAsync(db, "QUA", "품질관리", null, null, 2);
         var quaInbound = await EnsureMenuAsync(db, "QUA_INBOUND", "수입검사", quaMenu.Id, "/quality/inbound-inspection", 1);
         var quaProcess = await EnsureMenuAsync(db, "QUA_PROCESS", "공정검사", quaMenu.Id, "/quality/process-inspection", 2);
+        var quaOutgoing = await EnsureMenuAsync(db, "QUA_OUTGOING", "출하검사", quaMenu.Id, "/quality/outgoing-inspection", 3);
 
         var prdMenu = await EnsureMenuAsync(db, "PRD", "생산관리", null, null, 3);
         var prdPlan = await EnsureMenuAsync(db, "PRD_PLAN", "BOM/생산계획", prdMenu.Id, "/production/plans", 1);
@@ -45,6 +46,8 @@ public static class RbacSeeder
         var salMenu = await EnsureMenuAsync(db, "SAL", "영업관리", null, null, 4);
         var salQuote = await EnsureMenuAsync(db, "SAL_QUOTE", "견적", salMenu.Id, "/sales/quotes", 1);
         var salOrder = await EnsureMenuAsync(db, "SAL_ORDER", "수주", salMenu.Id, "/sales/orders", 2);
+        var salShip = await EnsureMenuAsync(db, "SAL_SHIP", "출고", salMenu.Id, "/sales/shipments", 3);
+        var salInvoice = await EnsureMenuAsync(db, "SAL_INVOICE", "매출", salMenu.Id, "/sales/invoices", 4);
 
         var sysMenu = await EnsureMenuAsync(db, "SYS", "시스템관리", null, null, 5);
         var sysUser = await EnsureMenuAsync(db, "SYS_USER", "사용자관리", sysMenu.Id, "/system/users", 1);
@@ -54,16 +57,16 @@ public static class RbacSeeder
         var allMenus = new[]
         {
             purMenu, purReq, purPo, purGrn,
-            quaMenu, quaInbound, quaProcess,
+            quaMenu, quaInbound, quaProcess, quaOutgoing,
             prdMenu, prdPlan, prdWo,
-            salMenu, salQuote, salOrder,
+            salMenu, salQuote, salOrder, salShip, salInvoice,
             sysMenu, sysUser, sysRole,
         };
 
         await EnsurePermissionsAsync(db, purchase, purMenu, purReq, purPo, purGrn);
-        await EnsurePermissionsAsync(db, quality, quaMenu, quaInbound, quaProcess);
+        await EnsurePermissionsAsync(db, quality, quaMenu, quaInbound, quaProcess, quaOutgoing);
         await EnsurePermissionsAsync(db, production, prdMenu, prdPlan, prdWo);
-        await EnsurePermissionsAsync(db, sales, salMenu, salQuote, salOrder);
+        await EnsurePermissionsAsync(db, sales, salMenu, salQuote, salOrder, salShip, salInvoice);
         await EnsurePermissionsAsync(db, sysAdmin, allMenus);
         await db.SaveChangesAsync();
 

@@ -1,0 +1,228 @@
+@page "/sales/shipments"
+@attribute [Authorize]
+@implements IAsyncDisposable
+@using ERP.Core.Data
+@using ERP.Core.Entities.MasterData
+@using ERP.Modules.Sales.Data
+@using ERP.Modules.Sales.Entities
+@using ERP.Modules.Sales.Services
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ErpDbContext> ErpFactory
+@inject IDbContextFactory<SalesDbContext> SalesFactory
+@inject SalesService SalesService
+
+<h1>출고</h1>
+
+<table class="grid">
+    <thead>
+        <tr>
+            <th>출고번호</th>
+            <th>수주번호</th>
+            <th>출고일</th>
+            <th>상태</th>
+        </tr>
+    </thead>
+    <tbody>
+        @if (_shipments is not null)
+        {
+            @foreach (var s in _shipments)
+            {
+                <tr>
+                    <td>@s.Code</td>
+                    <td>@OrderCode(s.SalesOrderId)</td>
+                    <td>@s.ShipmentDate</td>
+                    <td>확정됨</td>
+                </tr>
+            }
+        }
+    </tbody>
+</table>
+
+<h2>새 출고</h2>
+<div class="form-block">
+    <label>수주(확정된 것만)
+        <select @bind="_orderId" @bind:after="LoadOrderLinesAsync">
+            <option value="">선택</option>
+            @foreach (var order in _openOrders)
+            {
+                <option value="@order.Id">@order.Code - @CustomerName(order.CustomerPartyId)</option>
+            }
+        </select>
+    </label>
+    <label>창고
+        <select @bind="_warehouseId">
+            <option value="">선택</option>
+            @foreach (var wh in _warehouses)
+            {
+                <option value="@wh.Id">@wh.Code - @wh.Name</option>
+            }
+        </select>
+    </label>
+    <label>출고일 <input type="date" @bind="_shipmentDate" /></label>
+
+    @if (_lines.Count > 0)
+    {
+        <table class="grid">
+            <thead>
+                <tr>
+                    <th>품목</th>
+                    <th>수주수량</th>
+                    <th>기출고수량</th>
+                    <th>이번 출고수량</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < _lines.Count; i++)
+                {
+                    var index = i;
+                    <tr>
+                        <td>@ItemName(_lines[index].ItemId)</td>
+                        <td>@_lines[index].OrderedQuantity</td>
+                        <td>@_lines[index].AlreadyShippedQuantity</td>
+                        <td><input type="number" step="1" @bind="_lines[index].ShipQuantity" /></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <button @onclick="SaveShipmentAsync">출고 등록</button>
+    }
+
+    @if (_errorMessage is not null)
+    {
+        <p class="error">@_errorMessage</p>
+    }
+</div>
+
+@code {
+    private ErpDbContext? _erp;
+    private SalesDbContext? _db;
+
+    private List<Warehouse> _warehouses = new();
+    private Dictionary<Guid, Item> _itemsById = new();
+    private Dictionary<Guid, string> _partyNames = new();
+    private Dictionary<Guid, string> _orderCodes = new();
+
+    private List<SalesOrder> _openOrders = new();
+    private List<Shipment>? _shipments;
+
+    private Guid _orderId;
+    private Guid _warehouseId;
+    private DateTime _shipmentDate = DateTime.Today;
+    private List<LineDraft> _lines = new();
+    private string? _errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _erp = await ErpFactory.CreateDbContextAsync();
+        _db = await SalesFactory.CreateDbContextAsync();
+
+        var items = await _erp.Items.ToListAsync();
+        _itemsById = items.ToDictionary(i => i.Id);
+
+        var parties = await _erp.Parties.ToListAsync();
+        _partyNames = parties.ToDictionary(p => p.Id, p => $"{p.Code} - {p.Name}");
+
+        _warehouses = await _erp.Warehouses.OrderBy(w => w.Code).ToListAsync();
+
+        _openOrders = await _db.SalesOrders
+            .Include(o => o.Lines)
+            .Where(o => o.Status == SalesOrderStatus.Confirmed || o.Status == SalesOrderStatus.PartiallyShipped)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+
+        await LoadShipmentsAsync();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_erp is not null) await _erp.DisposeAsync();
+        if (_db is not null) await _db.DisposeAsync();
+    }
+
+    private async Task LoadShipmentsAsync()
+    {
+        _shipments = await _db!.Shipments
+            .Include(s => s.Lines)
+            .OrderByDescending(s => s.ShipmentDate)
+            .ToListAsync();
+
+        _orderCodes = (await _db.SalesOrders.ToListAsync()).ToDictionary(o => o.Id, o => o.Code);
+    }
+
+    private string CustomerName(Guid id) => _partyNames.TryGetValue(id, out var name) ? name : "(알 수 없음)";
+    private string ItemName(Guid id) => _itemsById.TryGetValue(id, out var item) ? $"{item.Code} - {item.Name}" : "(알 수 없음)";
+    private string OrderCode(Guid id) => _orderCodes.TryGetValue(id, out var code) ? code : "(알 수 없음)";
+
+    private Task LoadOrderLinesAsync()
+    {
+        _lines = new List<LineDraft>();
+        if (_orderId == Guid.Empty)
+        {
+            return Task.CompletedTask;
+        }
+
+        var order = _openOrders.First(o => o.Id == _orderId);
+        _lines = order.Lines
+            .Where(l => l.ShippedQuantity < l.Quantity)
+            .Select(l => new LineDraft
+            {
+                SalesOrderLineId = l.Id,
+                ItemId = l.ItemId,
+                OrderedQuantity = l.Quantity,
+                AlreadyShippedQuantity = l.ShippedQuantity,
+                ShipQuantity = l.Quantity - l.ShippedQuantity,
+            })
+            .ToList();
+
+        return Task.CompletedTask;
+    }
+
+    private async Task SaveShipmentAsync()
+    {
+        _errorMessage = null;
+
+        if (_orderId == Guid.Empty || _warehouseId == Guid.Empty)
+        {
+            _errorMessage = "수주와 창고를 선택하세요.";
+            return;
+        }
+
+        var validLines = _lines.Where(l => l.ShipQuantity > 0).ToList();
+        if (validLines.Count == 0)
+        {
+            _errorMessage = "출고수량이 0보다 큰 라인이 필요합니다.";
+            return;
+        }
+
+        await SalesService.CreateAndConfirmShipmentAsync(
+            _db!,
+            _orderId,
+            _warehouseId,
+            DateOnly.FromDateTime(_shipmentDate),
+            validLines.Select(l => (l.SalesOrderLineId, l.ItemId, l.ShipQuantity)),
+            null);
+
+        _orderId = Guid.Empty;
+        _warehouseId = Guid.Empty;
+        _shipmentDate = DateTime.Today;
+        _lines = new List<LineDraft>();
+
+        _openOrders = await _db!.SalesOrders
+            .Include(o => o.Lines)
+            .Where(o => o.Status == SalesOrderStatus.Confirmed || o.Status == SalesOrderStatus.PartiallyShipped)
+            .OrderByDescending(o => o.OrderDate)
+            .ToListAsync();
+
+        await LoadShipmentsAsync();
+    }
+
+    private class LineDraft
+    {
+        public Guid SalesOrderLineId { get; set; }
+        public Guid ItemId { get; set; }
+        public decimal OrderedQuantity { get; set; }
+        public decimal AlreadyShippedQuantity { get; set; }
+        public decimal ShipQuantity { get; set; }
+    }
+}

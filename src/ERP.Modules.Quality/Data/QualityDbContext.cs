@@ -13,6 +13,7 @@ public class QualityDbContext : DbContext
 
     public DbSet<InboundInspection> InboundInspections => Set<InboundInspection>();
     public DbSet<ProcessInspection> ProcessInspections => Set<ProcessInspection>();
+    public DbSet<OutgoingInspection> OutgoingInspections => Set<OutgoingInspection>();
     public DbSet<NonconformanceReport> NonconformanceReports => Set<NonconformanceReport>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -28,6 +29,11 @@ public class QualityDbContext : DbContext
             .HasIndex(i => i.Code).IsUnique();
         builder.Entity<ProcessInspection>()
             .HasIndex(i => i.ProductionResultId);
+
+        builder.Entity<OutgoingInspection>()
+            .HasIndex(i => i.Code).IsUnique();
+        builder.Entity<OutgoingInspection>()
+            .HasIndex(i => i.ShipmentLineId);
 
         builder.Entity<NonconformanceReport>()
             .HasIndex(n => n.Code).IsUnique();

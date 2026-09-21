@@ -119,6 +119,60 @@ namespace ERP.Modules.Quality.Data.Migrations
                     b.ToTable("NonconformanceReports");
                 });
 
+            modelBuilder.Entity("ERP.Modules.Quality.Entities.OutgoingInspection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("FailedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<decimal>("InspectedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<DateOnly>("InspectionDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("InspectionStandardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("InspectorName")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("PassedQuantity")
+                        .HasColumnType("numeric(18,4)");
+
+                    b.Property<int>("Result")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ShipmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ShipmentLineId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ShipmentLineId");
+
+                    b.ToTable("OutgoingInspections");
+                });
+
             modelBuilder.Entity("ERP.Modules.Quality.Entities.ProcessInspection", b =>
                 {
                     b.Property<Guid>("Id")

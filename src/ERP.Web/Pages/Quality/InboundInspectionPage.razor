@@ -118,7 +118,7 @@
             {
                 <tr>
                     <td>@n.Code</td>
-                    <td>@(n.SourceType == InspectionSourceType.Inbound ? "수입" : "공정")</td>
+                    <td>@SourceLabel(n.SourceType)</td>
                     <td>@ItemName(n.ItemId)</td>
                     <td>@n.Quantity</td>
                     <td>@n.ReportedDate</td>
@@ -273,6 +273,14 @@
         InspectionResult.Failed => "불합격",
         InspectionResult.PartiallyPassed => "부분합격",
         _ => result.ToString(),
+    };
+
+    private static string SourceLabel(InspectionSourceType type) => type switch
+    {
+        InspectionSourceType.Inbound => "수입",
+        InspectionSourceType.Process => "공정",
+        InspectionSourceType.Outgoing => "출하",
+        _ => type.ToString(),
     };
 
     private class PendingLine

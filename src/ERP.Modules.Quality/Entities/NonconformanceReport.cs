@@ -1,7 +1,7 @@
 namespace ERP.Modules.Quality.Entities;
 
-// 부적합보고서: 어떤 검사(수입검사/공정검사)에서든 불합격(FailedQuantity > 0)이 나오면 자동 생성된다.
-// 구매/생산 어느 쪽에서 왔는지는 SourceType + SourceInspectionId로 구분한다.
+// 부적합보고서: 어떤 검사(수입검사/공정검사/출하검사)에서든 불합격(FailedQuantity > 0)이 나오면 자동 생성된다.
+// 구매/생산/영업 어느 쪽에서 왔는지는 SourceType + SourceInspectionId로 구분한다.
 public class NonconformanceReport
 {
     public Guid Id { get; set; }
@@ -19,7 +19,8 @@ public class NonconformanceReport
 public enum InspectionSourceType
 {
     Inbound,
-    Process
+    Process,
+    Outgoing
 }
 
 public enum NonconformanceStatus
