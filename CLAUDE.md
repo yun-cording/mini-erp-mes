@@ -33,31 +33,20 @@ src/
   ERP.Web/                # Blazor Server 호스트, Program.cs
 ```
 
-## 지금까지 된 것 (Phase 0 진행 중)
+## 현재 상태 (2026-12 기준)
 
-- 솔루션/프로젝트 뼈대 생성 완료 (ERP.Core, 4개 모듈, ERP.Web)
-- ERP.Core에 마스터데이터 엔터티 초안 작성 완료: Party, Item, BomLine, Warehouse/Location,
-  Process/WorkCenter/Equipment, InspectionStandard
-- ERP.Core에 RBAC 엔터티 초안 작성 완료: Menu, PermissionType, Role, RoleMenuPermission,
-  UserRole, ApplicationUser(IdentityUser 확장)
-- ErpDbContext 작성 완료 (IdentityDbContext 상속, 위 엔터티들의 DbSet 포함)
-- ERP.Web에 Program.cs 작성 완료 (EF Core + Npgsql + ASP.NET Core Identity 등록)
+- Phase 0~5 구현 완료: 기준정보, 로그인/RBAC, 구매, 수입검사, 생산(BOM~작업지시~실적), 영업(견적~수주~출고~매출),
+  경영분석 대시보드, 설비 OEE. Phase 6은 로우코드 엔진 대신 사용자/역할 관리 화면으로 축소했다.
+- `dotnet build` 통과(경고 0, 오류 0). 화면 목록과 실행 방법은 README.md 참고.
 
-**주의**: 이 파일들은 dotnet SDK가 없는 환경에서 직접 작성되어 아직 한 번도 빌드해보지 못했다.
-Claude Code에서 가장 먼저 할 일은 `dotnet build`를 돌려서 나오는 에러를 고치는 것이다.
+## 다음에 할 일
 
-## 다음에 할 일 (순서대로)
-
-1. `dotnet build`로 전체 솔루션이 빌드되는지 확인하고 에러 수정.
-2. `docker compose up -d`로 PostgreSQL 띄우기.
-3. EF Core 마이그레이션 생성 및 적용 (`dotnet ef migrations add InitialCreate`, `dotnet ef database update`),
-   ERP.Web 프로젝트를 시작 프로젝트로 지정.
-4. 로그인 화면(Identity 기본 스캐폴딩 또는 커스텀)과 메뉴 트리를 붙여서, 역할에 따라
-   메뉴가 다르게 보이는 것까지 확인. 이게 Phase 0의 완료 기준.
-5. Phase 0이 끝나면 `docs/design.md`의 구매 모듈 설계대로 Phase 1(구매요청~입고) 구현.
+1. 자동화 테스트 추가 (OeeCalculator 등 계산 로직부터).
+2. 설비 데이터 자동 수집(가상 설비 > 생산실적/가동이력).
+3. 세금계산서 연동 등 Phase 5 잔여 항목.
 
 ## 작업 방식
 
-- 한 번에 여러 모듈을 만들지 말고, 로드맵 순서(Phase 0 -> 1 -> 2 -> 3 -> 4)를 지킬 것.
+- 한 번에 여러 모듈을 만들지 말고, 한 Phase씩 끝낼 것.
 - 각 Phase 끝에는 실제로 빌드/실행되는 상태로 만들고 다음 단계로 넘어갈 것.
 - 마스터데이터/RBAC 관련 스키마를 바꿀 때는 `docs/design.md`의 해당 표도 함께 갱신할 것.
